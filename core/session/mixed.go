@@ -853,13 +853,9 @@ func (s *Session) applyMixedTone(act mixedToneAction, key string, sym rune) bool
 	raw := s.mixed.raw
 	switch act.kind {
 	case mixedToneSyllable:
+		open := s.mixed.choice == 0 && !s.mixed.chosen && s.mixed.assistedPrefix == 0
 		s.clearMixed()
-		if act.plain {
-			s.insertMixedLiteral(raw[:act.at], false, false)
-		} else {
-			s.insertMixedPrefix(raw[:act.at], false, false)
-		}
-		s.insertMixedSyllables(act.syls, raw[act.at:]+key)
+		s.insertMixedRun(raw[:act.at], act.plain, act.syls, raw[act.at:]+key, open)
 	case mixedToneSpace:
 		s.flushMixed()
 		s.insertMixedLiteral(" ", false, false)
@@ -880,6 +876,21 @@ func (s *Session) applyMixedTone(act mixedToneAction, key string, sym rune) bool
 		return false
 	}
 	return true
+}
+
+// insertMixedRun 插入同一串按鍵切成的前段（照字面；plain 時結尾的符號不單獨插入）與音節，open（沒選過）時前段記成待定按鍵（keepRunPrefix）。
+func (s *Session) insertMixedRun(prefix string, plain bool, syls []zhuyin.Syllable, keys string, open bool) {
+	start := s.cursor
+	if plain {
+		s.insertMixedLiteral(prefix, false, false)
+	} else {
+		s.insertMixedPrefix(prefix, false, false)
+	}
+	end := s.cursor
+	s.insertMixedSyllables(syls, keys)
+	if open {
+		s.keepRunPrefix(start, end, prefix)
+	}
 }
 
 // mixedKeepable：待定按鍵以 choice 顯示時，加上 tone 能不能原樣留成注音（keepMixedSyllable）。

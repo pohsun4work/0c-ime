@@ -123,7 +123,7 @@ func (s *Session) openFlipSpan(q int, back spanBack) bool {
 		c.items = append(c.items, rawCandidate(text))
 	}
 	add(flipPick{keep: true}, s.spanText(start, q+1-start))
-	for _, f := range splits {
+	for i, f := range splits {
 		list := s.syllableChars(f.syl, start)
 		if p := preferred[f.keys]; p != "" {
 			list = slices.Insert(slices.DeleteFunc(list, func(c string) bool { return c == p }), 0, p)
@@ -131,6 +131,10 @@ func (s *Session) openFlipSpan(q int, back spanBack) bool {
 		for _, char := range list {
 			f.char = char
 			add(f, s.mixedLiteralText(f.prefix)+char)
+		}
+		if i == len(splits)-1 { // 原按鍵照順序打的，跟單字清單一樣排在最後的注音前面（… / 2u4 / ㄉㄧˋ），選了照原按鍵留下
+			c.keyLiterals = map[int]string{len(c.items): f.prefix + f.keys}
+			c.items = append(c.items, rawCandidate(f.prefix+f.keys))
 		}
 		f.char = ""
 		add(f, s.mixedLiteralText(f.prefix)+f.syl.Text())

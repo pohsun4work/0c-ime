@@ -33,6 +33,8 @@ type pendingLiteral struct {
 	untoned bool
 	// abbrev：簡拼音節原樣留下時記住它，收回解碼時仍是簡拼。
 	abbrev zhuyin.Syllable
+	// tail：同一串按鍵組成的字還緊接在後面（keepRunPrefix），不收回；那個字被刪掉後才跟一般待定按鍵一樣。
+	tail bool
 }
 
 func (p pendingLiteral) end() int {
@@ -72,11 +74,11 @@ func (s *Session) shiftPendingLiterals(at, delta int) {
 			p.start += delta
 		case at < p.end():
 			continue // 注音本身已被編輯，不能再還原舊的符號或組音順序。
-		case p.mark() > 0 && at == p.end():
+		case (p.mark() > 0 || p.tail) && at == p.end():
 			if delta > 0 {
-				continue // 注音與聲調之間插進別的字，不再是同一個音節。
+				continue // 注音與聲調、前段與後面的字之間插進別的字，不再是同一個音節、同一串。
 			}
-			p.tone = 0 // 刪掉聲調：其餘注音回到未完成，可改打別的聲調。
+			p.tone, p.tail = 0, false // 刪掉聲調：其餘注音回到未完成，可改打別的聲調；刪掉後面的字：跟一般待定按鍵一樣收得回來。
 		}
 		next = append(next, p)
 	}
@@ -94,7 +96,7 @@ func (s *Session) restorePending(keys bool) bool {
 	}
 	for i, p := range s.pendingLiterals {
 		mixed := keys && !s.english && p.fullWidth == s.fullWidth
-		if p.tone != 0 || p.end() != s.cursor || p.composer.Empty() && !mixed {
+		if p.tail || p.tone != 0 || p.end() != s.cursor || p.composer.Empty() && !mixed {
 			continue
 		}
 		s.pendingLiterals = append(s.pendingLiterals[:i:i], s.pendingLiterals[i+1:]...)
@@ -118,6 +120,15 @@ func (s *Session) insertPendingKeys(keys string) {
 	p := pendingLiteral{start: s.cursor, mixed: pendingKeys{raw: keys}, fullWidth: s.fullWidth}
 	s.insertMixedLiteral(keys, false, false)
 	s.pendingLiterals = append(s.pendingLiterals, p)
+}
+
+// keepRunPrefix：[start, end) 照字面的 text 是同一串按鍵留在後面音節前面、沒選過的前段（2萬 的 2），記成待定按鍵。
+// 後面的字被刪掉後，接著打字或退格回到它後面時收回，跟新打的接成同一串重判，同第一次打字（2億 刪掉億再打 u4，可以是 2億 或 第）。
+// 插入的不是 text 照字面（配對括號多一格）時不記。
+func (s *Session) keepRunPrefix(start, end int, text string) {
+	if text != "" && s.literalTextIs(start, end, text) {
+		s.pendingLiterals = append(s.pendingLiterals, pendingLiteral{start: start, mixed: pendingKeys{raw: text}, fullWidth: s.fullWidth, tail: true})
+	}
 }
 
 // insertSyllableLiteral 把沒有字可讀、由聲調鍵完成的音節原樣留在游標處（#109、#107）：

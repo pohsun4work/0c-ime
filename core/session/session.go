@@ -51,6 +51,7 @@ type candState struct {
 	chars         int              // 原樣音節自己有字時（#296），items[chars:] 是這個讀音的字，選了換回一般的字；0 表示沒有
 	flips         map[int]flipPick // ↓ 翻邊（P8）：candidate index → 換法（切法 2萬、英數組得出的 孬）
 	span          *spanBack        // 同一串按鍵的清單（修改「2萬」，openFlipSpan）：Tab 回去的清單
+	tab           int8             // tabSwitches 試過的結果：0 還沒試、1 換得到、-1 換不到
 	kind          string
 	direct        bool  // empty composition: selection commits once.
 	ids           []int // stable palette IDs, independent of recent order.
@@ -1351,7 +1352,7 @@ func (s *Session) openAt(pos, length int) bool {
 		items, matched = mergeFuzzy(items, near, nearMatched)
 	}
 	// 第一個是畫面上的字、反白在它上面，↓ 直接 Enter 畫面不變；其他照統計（P8：官方照統計排，畫面上是神經選的字時不在第一個）。
-	// 畫面上的字不是詞時（說不上 的「說不」）只在畫面上同一個詞裡才補上；只有近音的詞長不補（開模糊音不改原音候選）。
+	// 畫面上的字不是詞（說不上 的「說不」）也補在第一個；這個詞長沒有原音的詞時，只在畫面上同一個詞裡才補（開模糊音不改原音候選）。
 	exact := len(items) > 0 && (matched == nil || slices.Contains(matched, ""))
 	added := false // 補上的不是詞（說不）：選了照畫面不動，不鎖也不學
 	if shown, inWord, ok := s.shownWord(pos, length); ok && (exact || inWord) {
@@ -1477,12 +1478,7 @@ func (s *Session) cycleCandidateLength(d int) {
 		}
 		return
 	}
-	anchor, before := c.start, c.before
-	maxLen := min(decode.MaxLen(s.dec.Lex), len(s.syls)-anchor)
-	if before {
-		anchor = c.start + c.length
-		maxLen = min(decode.MaxLen(s.dec.Lex), anchor)
-	}
+	anchor, maxLen := s.lengthAnchor(c)
 	// 步驟 0 是單字，1 是同一串按鍵的清單，k ≥ 2 是 k 個字的詞。
 	step := c.length
 	if c.span != nil {
@@ -1493,10 +1489,48 @@ func (s *Session) cycleCandidateLength(d int) {
 	n := maxLen + 1
 	for i := 1; i <= n; i++ {
 		next := ((step+d*i)%n + n) % n
-		if next == 1 && before && s.openFlipSpan(anchor-1, spanBack{}) || next != 1 && s.openAnchored(anchor, max(next, 1), before) {
+		if next == 1 && c.before && s.openFlipSpan(anchor-1, spanBack{}) || next != 1 && s.openAnchored(anchor, max(next, 1), c.before) {
 			return
 		}
 	}
+}
+
+// lengthAnchor：換詞長時固定的那一端（後方模式是開頭、前方模式是結尾）與最長詞長。
+func (s *Session) lengthAnchor(c *candState) (anchor, maxLen int) {
+	if c.before {
+		anchor = c.start + c.length
+		return anchor, min(decode.MaxLen(s.dec.Lex), anchor)
+	}
+	return c.start, min(decode.MaxLen(s.dec.Lex), len(s.syls)-c.start)
+}
+
+// tabSwitches：Tab 換得到另一份清單（值 在 市值2億美元 裡換不到），跟 cycleCandidateLength 同一套判斷，同一份清單只試一次。
+// 不是單字的清單一定換得回單字；單字清單看同一串按鍵的清單（前方模式）和兩字以上的詞長：只看 flipSpan、不開會問神經的清單，
+// 詞長要開開看有沒有詞，試完換回來。
+func (s *Session) tabSwitches() bool {
+	c := s.cand
+	if c.tab != 0 {
+		return c.tab > 0
+	}
+	ok := c.span != nil || c.length > 1
+	switch {
+	case c.literal:
+		_, ok = s.flipFromLiteral()
+	case !ok:
+		anchor, maxLen := s.lengthAnchor(c)
+		if c.before {
+			_, _, ok = s.flipSpan(anchor - 1)
+		}
+		for k := 2; !ok && k <= maxLen; k++ {
+			ok = s.openAnchored(anchor, k, c.before)
+		}
+		s.cand = c
+	}
+	c.tab = -1
+	if ok {
+		c.tab = 1
+	}
+	return ok
 }
 
 // moveHighlight 把反白往下（d=1）或往上（d=-1）移一項，在同一份清單裡頭尾繞圈、不跨詞長（P8；
@@ -1828,8 +1862,13 @@ func (s *Session) snapshot() proto.Snapshot {
 			cl.Title = s.paletteTitle()
 		}
 		// 照字面清單只有 Tab 換得到同一串按鍵的清單時才有標題（市值|2萬 的 2 / ㄉ）。
-		if _, span := s.flipFromLiteral(); !s.cand.mixed && cl.Length > 0 && (!s.cand.literal || span) {
-			cl.Title = "修改「" + s.candidateText() + "」 · Tab 切換詞長"
+		if !s.cand.mixed && cl.Length > 0 {
+			if tab := s.tabSwitches(); !s.cand.literal || tab {
+				cl.Title = "修改「" + s.candidateText() + "」"
+				if tab {
+					cl.Title += " · Tab 切換詞長"
+				}
+			}
 		}
 		// 選字鍵含 j、k（asdfghjkl;）時它們是選字，不是換字。
 		cl.StepKeys = s.canStepCandidate() && s.selectionIndex("j") < 0 && s.selectionIndex("k") < 0

@@ -127,7 +127,7 @@ func TestCandidateTitleAfterRawPhoneticPrefix(t *testing.T) {
 	s.insert(zhuyin.Syllable("ㄈㄥ"))
 	snap := key(s, proto.KeyDown)
 	cursorRange(t, snap, 1, 1)
-	if snap.Candidates.Title != "修改「ㄈㄥ」 · Tab 切換詞長" {
+	if snap.Candidates.Title != "修改「ㄈㄥ」" { // ㄗㄨˇㄈㄥ 不是詞，Tab 換不到別的詞長
 		t.Fatalf("range after multi-rune phonetic prefix: %q (preedit %q)", snap.Candidates.Title, snap.Text())
 	}
 }

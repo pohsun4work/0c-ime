@@ -109,7 +109,7 @@ func TestTabFlipSpan(t *testing.T) {
 		{"前方 萬|", "ji32j04", true, 0, "萬", title("萬"), true},
 		{"前方 萬|我", "ji32j04ji3", true, 1, "萬", title("萬"), true},
 		{"|2萬", "ji32j04", false, 2, "2", title("2"), true},
-		{"後方 2|萬", "ji32j04", false, 1, "萬", title("萬"), false},
+		{"後方 2|萬", "ji32j04", false, 1, "萬", "修改「萬」", false}, // Tab 換不到別的清單，不寫 Tab 切換詞長
 		{"前方 2|萬", "ji32j04", true, 1, "2", "", false},
 	} {
 		s := splitSession(scores, nil)
@@ -129,9 +129,9 @@ func TestTabFlipSpan(t *testing.T) {
 			}
 			continue
 		}
-		want := []string{"2萬", "段", "斷", "ㄉㄨㄢˋ"}
+		want := []string{"2萬", "段", "斷", "2j04", "ㄉㄨㄢˋ"}
 		if tc.keys != "ji32j04" {
-			want = []string{"2萬", "斷", "段", "ㄉㄨㄢˋ"} // 後面有 我，斷 段 照前後文排
+			want = []string{"2萬", "斷", "段", "2j04", "ㄉㄨㄢˋ"} // 後面有 我，斷 段 照前後文排
 		}
 		if got := itemTexts(snap); !slices.Equal(got, want) || snap.Candidates.Title != title("2萬") {
 			t.Fatalf("%s ↓ Tab：%q %q", tc.name, snap.Candidates.Title, got)
@@ -151,6 +151,18 @@ func TestTabFlipSpan(t *testing.T) {
 	key(s, proto.KeyEscape)
 	if commit := key(s, proto.KeyEnter).Commit; commit != "我段" {
 		t.Errorf("選 段 送出 %q", commit)
+	}
+
+	s = splitSession(scores, nil)
+	mixedType(s, "ji32j04")
+	key(s, proto.KeyDown)
+	snap := key(s, proto.KeyTab)
+	if raw := snap.Candidates.Items[3]; raw.Text != "2j04" || raw.Note != "原始按鍵" {
+		t.Fatalf("2萬 清單的原按鍵：%+v", raw)
+	}
+	s.Handle(proto.Request{Type: proto.Select, Index: snap.Candidates.Items[3].ID})
+	if commit := key(s, proto.KeyEnter).Commit; commit != "我2j04" {
+		t.Errorf("選原按鍵送出 %q", commit)
 	}
 }
 
@@ -173,5 +185,36 @@ func TestTabFlipSpanOnlyWithLiteralPrefix(t *testing.T) {
 	key(s, proto.KeyDown)
 	if got := itemTexts(key(s, proto.KeyTab)); s.cand == nil || s.cand.span != nil {
 		t.Errorf("斷 ↓ Tab 不該開同一串按鍵的清單：%q", got)
+	}
+}
+
+// 2萬 刪掉萬再打：沒選過的 2 跟新打的接成同一串重判，同第一次打字，↓ Tab 照樣換得到「2萬」；
+// 游標在 2 和萬中間打的字不接，刪掉它 2 也不收回；2␣ 已經結算，不留待定按鍵。
+func TestRetypeJoinsRunPrefix(t *testing.T) {
+	scores := map[string]float64{"2萬": 0, "段": -5}
+	s := splitSession(scores, nil)
+	mixedType(s, "ji32j04")
+	if key(s, proto.KeyBackspace); s.mixed.raw != "2" {
+		t.Fatalf("刪掉萬之後 2 要回到待定按鍵：%q", s.mixed.raw)
+	}
+	mixedType(s, "j04")
+	key(s, proto.KeyLeft)
+	key(s, proto.KeyLeft)
+	key(s, proto.KeyDown)
+	if snap := key(s, proto.KeyTab); snap.Candidates.Title != "修改「2萬」 · Tab 切換詞長" {
+		t.Errorf("再打 j04 之後 2 ↓ Tab：%q %q", snap.Candidates.Title, itemTexts(snap))
+	}
+
+	s = splitSession(scores, nil)
+	mixedType(s, "ji32j04")
+	key(s, proto.KeyLeft)
+	mixedType(s, "j04")
+	if snap := key(s, proto.KeyBackspace); snap.Text() != "我2萬" || s.mixed.raw != "" || len(s.pendingLiterals) != 0 {
+		t.Errorf("2|萬 打 j04 再退格：%q 待定 %q %v", snap.Text(), s.mixed.raw, s.pendingLiterals)
+	}
+
+	s = splitSession(scores, nil)
+	if mixedType(s, "ji32 "); len(s.pendingLiterals) != 0 {
+		t.Errorf("2␣ 不該留待定按鍵：%+v", s.pendingLiterals)
 	}
 }
