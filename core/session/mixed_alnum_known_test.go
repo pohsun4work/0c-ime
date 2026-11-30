@@ -83,7 +83,7 @@ func TestMixedKnownAlnumThenDigitKeys(t *testing.T) {
 	})
 	s := knownAlnumSession()
 	mixedType(s, "DDR52. ")
-	if got := itemTexts(key(s, proto.KeyDown)); len(got) < 2 || got[0] != "都" || got[1] != "2. " {
+	if got := downItems(key(s, proto.KeyDown)); len(got) < 2 || got[0] != "都" || got[1] != "2. " {
 		t.Errorf("DDR52.␣ 按 ↓：%q，要第一個 都、第二個原按鍵", got)
 	}
 }

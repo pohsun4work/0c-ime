@@ -2,6 +2,7 @@ package session
 
 import (
 	"slices"
+	"unicode/utf8"
 
 	"github.com/0c-biggo/0c-ime/core/decode"
 	"github.com/0c-biggo/0c-ime/core/fuzzy"
@@ -285,32 +286,31 @@ func (s *Session) syllableLiteralAt(pos int) (pendingLiteral, bool) {
 	return pendingLiteral{}, false
 }
 
-// openSyllableLiteral 讓 ↓ 把原樣音節當成一個整體：第一項是畫面上帶聲調的原樣注音，
-// 其後是同一讀音的其他聲調，同符號按 ↓「同組可重選」的規則；選了照樣是原樣文字。
+// openSyllableLiteral 讓 ↓ 把原樣音節當成一個整體，排法同其他改組字區的清單（P8）：畫面上帶聲調的原樣注音、這個讀音的字、
+// 原按鍵、其他聲調；選了注音照樣是原樣文字。
+//   - 字（選過的注音文讓 5␣ 出 ㄓ、t␣ 出 ㄔ，或從這裡換成有字的 ㄓˋ，#296）：選了換回一般的字（selectSyllableChar）；
+//     不列的話這格只剩原按鍵可選，回不到平常出的「之」。
+//   - 原按鍵（c␣ 的 ㄏ，#190）：選了變回英數（比照 #162 出字後的原按鍵）。
+//   - 其他聲調照符號按 ↓「同組可重選」的規則；自己不是音節的單一注音（ㄉ、ㄏ）不列，打的注音只換得回原按鍵。
 func (s *Session) openSyllableLiteral(p pendingLiteral) {
 	syl := p.syllable()
-	items := []string{syl.Text()}
-	for tone := 1; tone <= 5; tone++ {
-		if tone != p.tone {
-			items = append(items, string(syl.WithTone(tone)))
-		}
-	}
-	// 中英混打原樣留下的注音（c␣ 的 ㄏ，#190）：原按鍵排第二個，選了變回英數（比照 #162 出字後的原按鍵）。
+	items := append([]string{syl.Text()}, s.syllableChars(syl, p.start)...)
+	chars := len(items)
 	keys := s.mixedKeys[p.start]
 	if keys != "" {
-		items = slices.Insert(items, 1, keys)
+		items = append(items, keys)
 	}
-	// 音節自己有字時（選過的注音文讓 5␣ 出 ㄓ、t␣ 出 ㄔ，或從這裡換成有字的 ㄓˋ，#296），各聲調後面接著列這個讀音的字，
-	// 選了換回一般的字（selectSyllableChar）；不列的話這格只剩原按鍵可選，回不到平常出的「之」。
-	from := len(items)
-	items = append(items, s.syllableChars(syl, p.start)...)
+	if utf8.RuneCountInString(string(syl.Base())) > 1 || syl.Legal() {
+		for tone := 1; tone <= 5; tone++ {
+			if tone != p.tone {
+				items = append(items, string(syl.WithTone(tone)))
+			}
+		}
+	}
 	s.openSymbols(items, p.start, p.end()+p.mark()-p.start, false)
-	s.cand.syllable = &p
-	if len(items) > from {
-		s.cand.chars = from
-	}
+	s.cand.syllable, s.cand.chars = &p, chars
 	if keys != "" {
-		s.cand.keyLiterals = map[int]string{1: keys}
+		s.cand.keyLiterals = map[int]string{chars: keys}
 	}
 }
 
@@ -333,7 +333,7 @@ func (s *Session) hasSyllableChars(syl zhuyin.Syllable) bool {
 	return !syl.Untoned() && len(s.model.Source().Exact([]zhuyin.Syllable{syl})) > 0
 }
 
-// selectSyllableChar 把原樣音節換回一般音節並鎖定選的字 word，原按鍵（5␣）照舊記在這格，↓ 第二項仍是它。
+// selectSyllableChar 把原樣音節換回一般音節並鎖定選的字 word，原按鍵（5␣）照舊記在這格，↓ 清單照舊列得到。
 // 這格是選過的注音文時，選了字就是不要注音：提交時跟選回原按鍵一樣讓紀錄消失（zhuyinKeyDeclined）。
 func (s *Session) selectSyllableChar(p pendingLiteral, start, length int, word string) {
 	keys := s.mixedKeys[start]

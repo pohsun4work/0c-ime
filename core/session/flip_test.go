@@ -11,11 +11,11 @@ import (
 func TestDownJudgedCharOffersOtherSplit(t *testing.T) {
 	s := splitSession(map[string]float64{"斷": 0, "2萬": -10}, nil)
 	mixedType(s, "ji32j04")
-	if got := itemTexts(key(s, proto.KeyDown)); len(got) < 2 || got[0] != "斷" || got[1] != "2萬" {
+	if got := downItems(key(s, proto.KeyDown)); len(got) < 2 || got[0] != "斷" || got[1] != "2萬" {
 		t.Fatalf("我斷 的 斷 按 ↓：%q，要 斷、2萬…", got)
 	}
 	s.Handle(proto.Request{Type: proto.Select, Index: 1})
-	if got := itemTexts(key(s, proto.KeyDown)); len(got) < 2 || got[0] != "萬" || got[1] != "斷" {
+	if got := downItems(key(s, proto.KeyDown)); len(got) < 2 || got[0] != "萬" || got[1] != "斷" {
 		t.Fatalf("選 2萬 之後 萬 按 ↓：%q，要 萬、斷…", got)
 	}
 	s.Handle(proto.Request{Type: proto.Select, Index: 1})
@@ -28,14 +28,14 @@ func TestDownJudgedCharOffersOtherSplit(t *testing.T) {
 func TestDownJudgedCharKeysSecond(t *testing.T) {
 	s := splitSession(map[string]float64{}, nil)
 	mixedType(s, "ji3aq8 ")
-	got := itemTexts(key(s, proto.KeyDown))
+	got := downItems(key(s, proto.KeyDown))
 	if len(got) < 2 || got[0] != "趴" || got[1] != "q8 " {
 		t.Fatalf("我a趴 的 趴 按 ↓：%q，要 趴、q8…", got)
 	}
 	key(s, proto.KeyEscape)
 	key(s, proto.KeyLeft)
 	key(s, proto.KeyLeft)
-	if got := itemTexts(key(s, proto.KeyDown)); !slices.Equal(got, []string{"a", "ㄇ"}) {
+	if got := downItems(key(s, proto.KeyDown)); !slices.Equal(got, []string{"a", "ㄇ"}) {
 		t.Errorf("我a趴 的 a 按 ↓：%q，要 a、ㄇ", got)
 	}
 }
@@ -48,7 +48,7 @@ func TestDownEnglishRunOffersChinese(t *testing.T) {
 	}{{0, "go up "}, {1, "go 音"}, {3, "go ㄧㄣ"}} {
 		s := splitSession(map[string]float64{"up": 0, "音": -10, "go": 0}, nil)
 		mixedType(s, "go up ")
-		got := itemTexts(key(s, proto.KeyDown))
+		got := downItems(key(s, proto.KeyDown))
 		if !slices.Equal(got, []string{"up", "音", "因", "ㄧㄣ"}) {
 			t.Fatalf("go up␣ 按 ↓：%q，要 up、音、因、ㄧㄣ", got)
 		}
@@ -59,13 +59,13 @@ func TestDownEnglishRunOffersChinese(t *testing.T) {
 	}
 }
 
-// 組不出一個音節的英數（hello）照舊只有字面的選項。
+// 組不出一個音節的英數（hello）不開英數翻邊；o 的清單只有自己一個，↓ 不開、畫面不變。
 func TestDownEnglishRunWithoutReading(t *testing.T) {
 	s := splitSession(nil, nil)
 	mixedType(s, "hello")
 	key(s, proto.KeyLeft) // 定案、游標移到 o 前面
-	if got := itemTexts(key(s, proto.KeyDown)); s.cand == nil || s.cand.flips != nil {
-		t.Fatalf("hello 的 o 按 ↓ 不該開英數翻邊：%q", got)
+	if snap := key(s, proto.KeyDown); s.cand != nil || snap.Text() != "hello" {
+		t.Fatalf("hello 的 o 按 ↓：%q %+v，要不開", snap.Text(), s.cand)
 	}
 }
 
@@ -73,7 +73,7 @@ func TestDownEnglishRunWithoutReading(t *testing.T) {
 func TestDownJudgedNeedsNeural(t *testing.T) {
 	s := splitSession(nil, nil)
 	mixedType(s, "ji32j04")
-	if got := itemTexts(key(s, proto.KeyDown)); len(got) == 0 || got[0] != "斷" || slices.Contains(got, "2萬") {
+	if got := downItems(key(s, proto.KeyDown)); len(got) == 0 || got[0] != "斷" || slices.Contains(got, "2萬") {
 		t.Errorf("沒有評分器時 ↓ 不列切法：%q", got)
 	}
 }
@@ -83,7 +83,7 @@ func TestDownEnglishRunFullWidth(t *testing.T) {
 	s := splitSession(map[string]float64{"up": 0, "音": -10, "go": 0}, nil)
 	s.fullWidth = true
 	mixedType(s, "go up ")
-	if got := itemTexts(key(s, proto.KeyDown)); !slices.Equal(got, []string{"ｕｐ", "音", "因", "ㄧㄣ"}) {
+	if got := downItems(key(s, proto.KeyDown)); !slices.Equal(got, []string{"ｕｐ", "音", "因", "ㄧㄣ"}) {
 		t.Fatalf("全形 go up␣ 按 ↓：%q", got)
 	}
 	s.Handle(proto.Request{Type: proto.Select, Index: 1})
@@ -93,7 +93,7 @@ func TestDownEnglishRunFullWidth(t *testing.T) {
 }
 
 // 同一串按鍵的清單照「修改字詞的位置」只往一個方向包：句尾和前方模式從 萬 多一步、後方模式從照字面的 2 換過去，再 Tab 回來；
-// 2|萬 兩種模式都不包 2，照字面清單換不過去就沒有標題。
+// 2|萬 兩種模式都不包 2，照字面清單換不過去照樣有標題、不寫 Tab 切換詞長。
 func TestTabFlipSpan(t *testing.T) {
 	scores := map[string]float64{"2萬": 0, "段": -5, "斷": -10}
 	title := func(w string) string { return "修改「" + w + "」 · Tab 切換詞長" }
@@ -110,7 +110,7 @@ func TestTabFlipSpan(t *testing.T) {
 		{"前方 萬|我", "ji32j04ji3", true, 1, "萬", title("萬"), true},
 		{"|2萬", "ji32j04", false, 2, "2", title("2"), true},
 		{"後方 2|萬", "ji32j04", false, 1, "萬", "修改「萬」", false}, // Tab 換不到別的清單，不寫 Tab 切換詞長
-		{"前方 2|萬", "ji32j04", true, 1, "2", "", false},
+		{"前方 2|萬", "ji32j04", true, 1, "2", "修改「2」", false},
 	} {
 		s := splitSession(scores, nil)
 		s.CandidateBeforeCursor = tc.before
@@ -119,12 +119,12 @@ func TestTabFlipSpan(t *testing.T) {
 			key(s, proto.KeyLeft)
 		}
 		snap := key(s, proto.KeyDown)
-		if got := itemTexts(snap); len(got) == 0 || got[0] != tc.first || snap.Candidates.Title != tc.header {
+		if got := downItems(snap); len(got) == 0 || got[0] != tc.first || snap.Candidates.Title != tc.header {
 			t.Fatalf("%s ↓：%q %q，要 %s 開頭、標題 %q", tc.name, snap.Candidates.Title, got, tc.first, tc.header)
 		}
 		snap = key(s, proto.KeyTab)
 		if !tc.span {
-			if got := itemTexts(snap); s.cand == nil || s.cand.span != nil || len(got) == 0 || got[0] != tc.first {
+			if got := downItems(snap); s.cand == nil || s.cand.span != nil || len(got) == 0 || got[0] != tc.first {
 				t.Errorf("%s ↓ Tab 不該包到 2萬：%q", tc.name, got)
 			}
 			continue
@@ -133,10 +133,10 @@ func TestTabFlipSpan(t *testing.T) {
 		if tc.keys != "ji32j04" {
 			want = []string{"2萬", "斷", "段", "2j04", "ㄉㄨㄢˋ"} // 後面有 我，斷 段 照前後文排
 		}
-		if got := itemTexts(snap); !slices.Equal(got, want) || snap.Candidates.Title != title("2萬") {
+		if got := downItems(snap); !slices.Equal(got, want) || snap.Candidates.Title != title("2萬") {
 			t.Fatalf("%s ↓ Tab：%q %q", tc.name, snap.Candidates.Title, got)
 		}
-		if got := itemTexts(key(s, proto.KeyTab)); len(got) == 0 || got[0] != tc.first {
+		if got := downItems(key(s, proto.KeyTab)); len(got) == 0 || got[0] != tc.first {
 			t.Errorf("%s ↓ Tab Tab 要回到 %s 開頭的清單：%q", tc.name, tc.first, got)
 		}
 	}
@@ -145,7 +145,7 @@ func TestTabFlipSpan(t *testing.T) {
 	key(s, proto.KeyDown)
 	key(s, proto.KeyTab)
 	s.Handle(proto.Request{Type: proto.Select, Index: 1})
-	if got := itemTexts(key(s, proto.KeyDown)); len(got) < 2 || got[0] != "段" || got[1] != "2萬" {
+	if got := downItems(key(s, proto.KeyDown)); len(got) < 2 || got[0] != "段" || got[1] != "2萬" {
 		t.Errorf("選 段 之後 ↓：%q，要 段、2萬…", got)
 	}
 	key(s, proto.KeyEscape)
@@ -167,13 +167,32 @@ func TestTabFlipSpan(t *testing.T) {
 }
 
 // 沒有詞的詞長 Tab 跳過：萬我 只有原按鍵 j04ji3，不開這份清單。
+// 照字面清單只有自己一個、Tab 換得到同一串按鍵的清單（市值|12萬 的 1）：↓ 直接開 修改「12萬」，回不去只有 1 的清單，Tab 不動。
+func TestDownLoneLiteralOpensSpan(t *testing.T) {
+	s := splitSession(map[string]float64{"12萬": 0, "1段": -5, "1斷": -10}, nil)
+	mixedType(s, "ji312j04")
+	for range 3 {
+		key(s, proto.KeyLeft)
+	}
+	snap := key(s, proto.KeyDown)
+	if got := downItems(snap); len(got) < 2 || got[0] != "12萬" || snap.Candidates.Title != "修改「12萬」" {
+		t.Fatalf("|12萬 ↓：%q %q，要直接開 修改「12萬」、沒有 Tab 提示", snap.Candidates.Title, got)
+	}
+	if snap := key(s, proto.KeyTab); snap.Candidates == nil || downItems(snap)[0] != "12萬" {
+		t.Errorf("|12萬 ↓ Tab 要不動：%+v", snap.Candidates)
+	}
+	if snap := s.Handle(proto.Request{Type: proto.Select, Index: 0}); snap.Text() != "我12萬" {
+		t.Errorf("選第一個不動：%q", snap.Text())
+	}
+}
+
 func TestTabSkipsLengthWithOnlyRawKeys(t *testing.T) {
 	s := splitSession(map[string]float64{"2萬": 0, "段": -5}, nil)
 	mixedType(s, "ji32j04ji3")
 	key(s, proto.KeyLeft)
 	key(s, proto.KeyLeft)
 	key(s, proto.KeyDown)
-	if got := itemTexts(key(s, proto.KeyTab)); s.cand == nil || s.cand.length != 1 || len(got) == 0 || got[0] != "萬" {
+	if got := downItems(key(s, proto.KeyTab)); s.cand == nil || s.cand.length != 1 || len(got) == 0 || got[0] != "萬" {
 		t.Errorf("我2|萬我 ↓ Tab：%q，不該開只有 j04ji3 的清單", got)
 	}
 }
@@ -183,7 +202,7 @@ func TestTabFlipSpanOnlyWithLiteralPrefix(t *testing.T) {
 	s := splitSession(map[string]float64{"斷": 0, "2萬": -10}, nil)
 	mixedType(s, "ji32j04")
 	key(s, proto.KeyDown)
-	if got := itemTexts(key(s, proto.KeyTab)); s.cand == nil || s.cand.span != nil {
+	if got := downItems(key(s, proto.KeyTab)); s.cand == nil || s.cand.span != nil {
 		t.Errorf("斷 ↓ Tab 不該開同一串按鍵的清單：%q", got)
 	}
 }
@@ -202,7 +221,7 @@ func TestRetypeJoinsRunPrefix(t *testing.T) {
 	key(s, proto.KeyLeft)
 	key(s, proto.KeyDown)
 	if snap := key(s, proto.KeyTab); snap.Candidates.Title != "修改「2萬」 · Tab 切換詞長" {
-		t.Errorf("再打 j04 之後 2 ↓ Tab：%q %q", snap.Candidates.Title, itemTexts(snap))
+		t.Errorf("再打 j04 之後 2 ↓ Tab：%q %q", snap.Candidates.Title, downItems(snap))
 	}
 
 	s = splitSession(scores, nil)
@@ -216,5 +235,60 @@ func TestRetypeJoinsRunPrefix(t *testing.T) {
 	s = splitSession(scores, nil)
 	if mixedType(s, "ji32 "); len(s.pendingLiterals) != 0 {
 		t.Errorf("2␣ 不該留待定按鍵：%+v", s.pendingLiterals)
+	}
+}
+
+// 改組字區的清單一律同一種（P8）：標題是畫面上的樣子，第一個是它，中文字、英文字接著，照順序打的原按鍵、注音排最後；
+// 只有自己一個的清單 ↓ 不開。
+func TestDownListsShownFirstZhuyinLast(t *testing.T) {
+	s := splitSession(nil, nil)
+	mixedType(s, "ji3a")
+	snap := key(s, proto.KeyDown)
+	if got := downItems(snap); !slices.Equal(got, []string{"a", "as", "ㄇ"}) || snap.Candidates.Title != "修改「a」" {
+		t.Fatalf("待定的 a 按 ↓：%q %q，要 修改「a」：a、as、ㄇ", snap.Candidates.Title, got)
+	}
+	if snap := s.Handle(proto.Request{Type: proto.Select, Index: 0}); snap.Text() != "我a" {
+		t.Fatalf("選第一個不動：%q", snap.Text())
+	}
+
+	// 打的注音只換得回原按鍵，不列整組注音符號。
+	s = splitSession(nil, nil)
+	mixedType(s, "ji32")
+	snap = key(s, proto.KeyDown)
+	if got := downItems(snap); !slices.Equal(got, []string{"2", "ㄉ"}) || snap.Candidates.Title != "修改「2」" {
+		t.Fatalf("待定的 2 按 ↓：%q %q", snap.Candidates.Title, got)
+	}
+	s.Handle(proto.Request{Type: proto.Select, Index: 1})
+	key(s, "Ctrl+,")
+	key(s, proto.KeyLeft)
+	key(s, proto.KeyLeft)
+	snap = key(s, proto.KeyDown)
+	if got := downItems(snap); !slices.Equal(got, []string{"ㄉ", "2"}) || snap.Candidates.Title != "修改「ㄉ」" {
+		t.Fatalf("選成的 ㄉ 按 ↓：%q %q，要 修改「ㄉ」：ㄉ、2", snap.Candidates.Title, got)
+	}
+	if snap := s.Handle(proto.Request{Type: proto.Select, Index: 1}); snap.Text() != "我2，" {
+		t.Fatalf("選回 2：%q", snap.Text())
+	}
+	// 不是打的注音（符號清單插入的）照舊列整組注音符號。
+	s = splitSession(nil, nil)
+	s.insertLiteral("ㄅ")
+	s.cursor = 0
+	if got := downItems(key(s, proto.KeyDown)); len(got) < 3 || got[0] != "ㄅ" || got[1] == "1" {
+		t.Fatalf("插入的 ㄅ 按 ↓：%q，要整組注音符號", got)
+	}
+
+	// 標點也有標題；空白只有自己一個，↓ 不開。
+	s = splitSession(nil, nil)
+	mixedType(s, "ji3")
+	if snap := key(s, "Ctrl+,"); snap.Text() != "我，" {
+		t.Fatalf("fixture：%q", snap.Text())
+	}
+	if snap := key(s, proto.KeyDown); snap.Candidates == nil || snap.Candidates.Title != "修改「，」" {
+		t.Fatalf("， 按 ↓：%+v", snap.Candidates)
+	}
+	key(s, proto.KeyEscape)
+	key(s, " ")
+	if snap := key(s, proto.KeyDown); snap.Candidates != nil || snap.Text() != "我， " {
+		t.Fatalf("空白按 ↓ 不開：%q %+v", snap.Text(), snap.Candidates)
 	}
 }

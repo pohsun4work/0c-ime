@@ -224,7 +224,7 @@ func TestCandidateJKIgnoredOutsideOrdinaryCandidates(t *testing.T) {
 
 	m := newSession()
 	mixedType(m, "ji3hello")
-	if key(m, proto.KeyDown); m.cand == nil || !m.cand.mixed {
+	if m.Handle(proto.Request{Type: proto.Candidates}); m.cand == nil || !m.cand.mixed { // 只有 hello 自己，↓ 不開
 		t.Fatalf("mixed fixture: %+v", m.cand)
 	}
 	unchanged(t, "mixed", m)

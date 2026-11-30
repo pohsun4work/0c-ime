@@ -3,6 +3,7 @@ package session
 import (
 	"cmp"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -428,5 +429,49 @@ func TestMixedRevisitSkipsCompletion(t *testing.T) {
 		if snap := mixedType(s, "ji3up "); snap.Text() != "我音" || snap.Suggestion != tc.popup {
 			t.Errorf("%s：%q 小視窗 %q，要 %q", tc.name, snap.Text(), snap.Suggestion, tc.popup)
 		}
+	}
+}
+
+// 句中重打（游標後面已經有字）：混打判斷送給神經的每個候選後面接上游標後的字，同一次呼叫（P8）。
+// 可是要2萬多 刪掉萬再打 j04：後面的 多 讓 2萬 贏 斷，同一次打完。
+func TestMixedNeuralMidSentenceFollow(t *testing.T) {
+	var seen []rerank.TextsRequest
+	s := splitSession(map[string]float64{"斷你": -5, "2萬你": 0}, &seen)
+	mixedType(s, "ji3su3")
+	key(s, proto.KeyLeft)
+	seen = nil
+	if got := mixedType(s, "2j04").Text(); got != "我2萬你" {
+		t.Fatalf("句中打 2j04：%q，要 我2萬你", got)
+	}
+	if len(seen) != 1 || !slices.Contains(seen[0].Texts, "2萬你") ||
+		slices.ContainsFunc(seen[0].Texts, func(t string) bool { return !strings.HasSuffix(t, "你") }) {
+		t.Fatalf("要一次、每個候選都接上 你：%+v", seen)
+	}
+	// 標點、空白照接、不佔名額：最多 mixedRevisitWindow 個字。
+	s = splitSession(nil, nil)
+	mixedType(s, "ji3su3")
+	key(s, "Ctrl+,")
+	mixedType(s, "su3su3ji3su3ji3")
+	s.cursor = 1
+	if got := s.followText(); got != "你，你你我" {
+		t.Fatalf("後文：%q，要 你，你你我", got)
+	}
+}
+
+// 回頭比：這次多出來的只有標點、空白時不比、不算一次，等下一個字一起比（P8）。
+func TestMixedNeuralRevisitWaitsPunct(t *testing.T) {
+	var seen []rerank.TextsRequest
+	s := splitSession(map[string]float64{"允": 0, "mp3": -5, "mp3， 我": 0, "允， 我": -10}, &seen)
+	mixedType(s, "mp3")
+	key(s, "Ctrl+,")
+	if len(seen) != 1 {
+		t.Fatalf("打完標點不回頭比：問了 %d 次 %+v", len(seen), seen)
+	}
+	key(s, " ")
+	if len(seen) != 1 {
+		t.Fatalf("打完空白不回頭比：問了 %d 次 %+v", len(seen), seen)
+	}
+	if got := mixedType(s, "ji3").Text(); got != "mp3， 我" || len(seen) != 2 {
+		t.Fatalf("下一個字帶著標點一起比：%q，問了 %d 次", got, len(seen))
 	}
 }

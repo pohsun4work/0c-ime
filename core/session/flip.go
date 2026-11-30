@@ -87,10 +87,11 @@ func (s *Session) judgedSplits(pos int) []flipPick {
 }
 
 // spanBack：同一串按鍵的清單（openFlipSpan）是從哪份清單 Tab 過來的，再 Tab 回得去。literal 時是後方模式從照字面清單
-// （市值|2萬 的 2，位置 at）來的，否則是前方模式從字的單字清單來的。
+// （市值|2萬 的 2，位置 at）來的，否則是前方模式從字的單字清單來的。lone：那份照字面清單只有自己一個（市值|12萬 的 1），
+// 不回去，Tab 不動。
 type spanBack struct {
-	literal bool
-	at      int
+	literal, lone bool
+	at            int
 }
 
 // flipSpan：q 是神經判過、前段照字面還在的字（2萬 的 萬），而且其他切法有字時，回傳同一串按鍵的起點與其他切法。

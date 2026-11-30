@@ -84,6 +84,8 @@ dn-07	dk3g4ul42j042ji␣{Left}{Left}{Down}{Down}{Enter}	可是要斷多	P8：切
 dn-08	ji3aq8␣{Down}{Down}{Enter}	我aq8␣	P8：判成中文 ↓ 第二個是原按鍵；官方在第 2 頁
 dn-09	ji3ssl␣{Down}{pick:孬}	我孬	P8：判成英文 ↓ 列規則組得出的中文；官方 ↓ 只有 s
 dn-10	go␣up␣{Down}{pick:ㄧㄣ}	go␣ㄧㄣ	P8：判成英文 ↓ 最後是注音
-re-01	g4562u4ao3m06{Left}{Left}{Backspace}u4	市值第美元	P8：刪掉億再打，沒結算的 2 跟 u4 接成同一串重判，同一次打完 g4562u4（市值第）；官方 市值億美元
+re-01	g4562u4ao3m06{Left}{Left}{Backspace}u4	市值2億美元	P8：刪掉億再打，沒結算的 2 跟 u4 接成同一串重判，參考游標後的 美元；官方 市值億美元
 re-02	g4562u4ao3m06{Left}{Left}{Left}u4	市值2億億美元	P8：游標在 2 和億中間打的不接；官方 市值異地美元
 re-03	g4562␣u4	市值2␣億	P8：2␣ 已經結算，u4 自己一串；官方 市值ㄉ一
+re-04	dk3g4ul42j042ji␣{Left}{Backspace}j04	可是要2萬多	P8：句中重打參考游標後的 多，同一次打完；官方 可是要斷多
+dn-11	ji3ul42j04{Ctrl+,}1j4g43j04	我要2萬，不是3萬	P8：標點那格不算多一格，打到 3萬 才帶著標點回頭比（防止回頭比在標點停掉）；官方 我要斷，不是3萬

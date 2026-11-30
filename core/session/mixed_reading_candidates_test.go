@@ -34,14 +34,6 @@ func mixedReadingSession() *Session {
 	return s
 }
 
-func itemTexts(snap proto.Snapshot) []string {
-	var out []string
-	for _, it := range snap.Candidates.Items {
-		out = append(out, it.Text)
-	}
-	return out
-}
-
 func TestMixedLiteralToneKeysOfferChineseOfTheReading(t *testing.T) {
 	for _, tc := range []struct {
 		keys, shown, pick, want string
@@ -56,7 +48,7 @@ func TestMixedLiteralToneKeysOfferChineseOfTheReading(t *testing.T) {
 				t.Fatalf("預設顯示 %q，要維持英數 %q", snap.Text(), tc.shown)
 			}
 			snap := key(s, proto.KeyDown)
-			got := itemTexts(snap)
+			got := downItems(snap)
 			if len(got) == 0 || got[0] == "" {
 				t.Fatalf("↓ 沒有候選：%q", got)
 			}
@@ -76,8 +68,8 @@ func TestMixedLiteralToneKeysOfferChineseOfTheReading(t *testing.T) {
 			}
 			// 選好的字還能用 ↓ 找回原按鍵。
 			snap = key(s, proto.KeyDown)
-			if keys := tc.keys[max(0, len(tc.keys)-4):]; tc.keys != "1/3" && !slices.Contains(itemTexts(snap), keys) {
-				t.Errorf("選字後 ↓ 找不回原按鍵 %q：%q", keys, itemTexts(snap))
+			if keys := tc.keys[max(0, len(tc.keys)-4):]; tc.keys != "1/3" && !slices.Contains(downItems(snap), keys) {
+				t.Errorf("選字後 ↓ 找不回原按鍵 %q：%q", keys, downItems(snap))
 			}
 			key(s, proto.KeyEscape)
 			if commit := key(s, proto.KeyEnter).Commit; commit != tc.want {
@@ -93,7 +85,7 @@ func TestMixedLiteralToneKeysKeepTheKeysFirst(t *testing.T) {
 	s := mixedReadingSession()
 	mixedType(s, "hellou2,6")
 	snap := key(s, proto.KeyDown)
-	if got := itemTexts(snap); got[0] != "hellou2,6" {
+	if got := downItems(snap); got[0] != "hellou2,6" {
 		t.Fatalf("原按鍵應排第一：%q", got)
 	}
 	snap = s.Handle(proto.Request{Type: proto.Select, Index: snap.Candidates.Items[0].ID})
@@ -106,7 +98,7 @@ func TestMixedLiteralToneKeysKeepTheKeysFirst(t *testing.T) {
 	for _, keys := range []string{"2024", "co6", "kevin87"} {
 		s := mixedReadingSession()
 		mixedType(s, keys)
-		got := itemTexts(key(s, proto.KeyDown))
+		got := downItems(key(s, proto.KeyDown))
 		for _, text := range got {
 			for _, r := range text {
 				if r >= 0x4E00 && r <= 0x9FFF {
@@ -130,7 +122,7 @@ func TestMixedLateInitialComposesAtSentenceStart(t *testing.T) {
 				t.Fatalf("顯示 %q，要 %q", snap.Text(), tc.want)
 			}
 			raw := strings.TrimSpace(tc.keys[strings.LastIndex(tc.keys, "u"):])
-			if got := itemTexts(key(s, proto.KeyDown)); !slices.ContainsFunc(got, func(t string) bool { return strings.TrimSpace(t) == raw }) {
+			if got := downItems(key(s, proto.KeyDown)); !slices.ContainsFunc(got, func(t string) bool { return strings.TrimSpace(t) == raw }) {
 				t.Errorf("出字後 ↓ 找不回原按鍵 %q：%q", raw, got)
 			}
 			key(s, proto.KeyEscape)

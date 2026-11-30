@@ -47,8 +47,8 @@ type candState struct {
 	mixedChars    map[int]string   // 中英按鍵候選裡的中文字（#146）：candidate index → 字，讀音是 mixedSyl
 	mixedAt       int              // mixedChars 的按鍵從待定按鍵的這個位置起，前段照字面
 	mixedSyl      zhuyin.Syllable  // mixedChars 的讀音
-	syllable      *pendingLiteral  // 原樣留下的音節（#109）：選項是同讀音的各聲調，選入後仍是原樣音節
-	chars         int              // 原樣音節自己有字時（#296），items[chars:] 是這個讀音的字，選了換回一般的字；0 表示沒有
+	syllable      *pendingLiteral  // 原樣留下的音節（#109）：選項是它的字、原按鍵、各聲調（openSyllableLiteral），選了注音仍是原樣音節
+	chars         int              // 原樣音節的清單：items[1:chars] 是這個讀音的字（#296），選了換回一般的字
 	flips         map[int]flipPick // ↓ 翻邊（P8）：candidate index → 換法（切法 2萬、英數組得出的 孬）
 	span          *spanBack        // 同一串按鍵的清單（修改「2萬」，openFlipSpan）：Tab 回去的清單
 	tab           int8             // tabSwitches 試過的結果：0 還沒試、1 換得到、-1 換不到
@@ -730,6 +730,7 @@ func (s *Session) key(k string) (handled bool, commit string) {
 			return false, ""
 		}
 		s.openCandidates(0)
+		s.skipLoneList()
 		return true, ""
 	}
 	runes := []rune(k)
@@ -1218,6 +1219,20 @@ func (s *Session) openCandidates(length int) {
 	s.openAnchored(anchor, length, before)
 }
 
+// skipLoneList：↓ 開的改組字區清單只有畫面上的樣子自己一個時，Tab 換得到別的清單就直接開那份（市值|12萬 的 1 → 修改「12萬」），
+// 換不到就不開、畫面不變（2025年 的 2、空白；P8）。打到一半的注音（c.pending）選了會留成符號，照開；j／k 換字走到的照開，才換得下去。
+func (s *Session) skipLoneList() {
+	c := s.cand
+	if c == nil || !(c.literal && !c.pending || c.mixed) || c.kind != "" || len(c.items) > 1 {
+		return
+	}
+	if s.tabSwitches() {
+		s.cycleCandidateLength(1)
+	} else {
+		s.cand = nil
+	}
+}
+
 // openLiteralAt 開 pos 那格照字面文字的候選：原樣音節的各聲調、英數組得出的字（openRunFlips）、符號的全半形與原按鍵。
 func (s *Session) openLiteralAt(pos int) {
 	if p, ok := s.syllableLiteralAt(pos); ok {
@@ -1232,6 +1247,15 @@ func (s *Session) openLiteralAt(pos int) {
 	var text strings.Builder
 	for _, r := range s.syls[start:end] {
 		text.WriteString(string(r))
+	}
+	// 打的單一注音（選成 ㄉ、注音文留下的）只換得回原按鍵（ㄉ / 2），不列整組注音符號（P8）；不是打的照舊。
+	if i := slices.IndexFunc(s.pendingLiterals, func(p pendingLiteral) bool {
+		return p.start == start && p.end() == end && !p.composer.Empty() && p.mixed.raw != ""
+	}); i >= 0 {
+		keys := s.pendingLiterals[i].mixed.raw
+		s.openSymbols([]string{text.String(), keys}, start, end-start, false)
+		s.cand.keyLiterals = map[int]string{1: keys}
+		return
 	}
 	alternatives := literalAlternatives(text.String())
 	s.openSymbols(s.literalKeyAlternatives(alternatives, start, end-start), start, end-start, false)
@@ -1469,12 +1493,14 @@ func (s *Session) cycleCandidateLength(d int) {
 		return
 	}
 	if c.span != nil && c.span.literal {
-		s.openLiteralAt(c.span.at)
+		if !c.span.lone {
+			s.openLiteralAt(c.span.at)
+		}
 		return
 	}
 	if c.literal {
 		if q, ok := s.flipFromLiteral(); ok {
-			s.openFlipSpan(q, spanBack{literal: true, at: c.start})
+			s.openFlipSpan(q, spanBack{literal: true, lone: len(c.items) < 2, at: c.start})
 		}
 		return
 	}
@@ -1514,6 +1540,9 @@ func (s *Session) tabSwitches() bool {
 	}
 	ok := c.span != nil || c.length > 1
 	switch {
+	case c.mixed: // 待定按鍵沒有別的詞長（cycleCandidateLength 不動），不往下開開看
+	case c.span != nil && c.span.lone:
+		ok = false
 	case c.literal:
 		_, ok = s.flipFromLiteral()
 	case !ok:
@@ -1553,11 +1582,11 @@ func (s *Session) selectCandidate(id int) bool {
 		s.cand = nil
 		return true
 	}
-	if s.cand.mixed {
-		return s.selectMixed(id)
-	}
 	if f, ok := s.cand.flips[id]; ok {
 		return s.selectFlip(f)
+	}
+	if s.cand.mixed {
+		return s.selectMixed(id)
 	}
 	if s.cand.literal || s.cand.keyLiterals[id] != "" || s.cand.raw && id == len(s.cand.items)-1 {
 		return s.selectLiteral(id)
@@ -1855,19 +1884,16 @@ func (s *Session) snapshot() proto.Snapshot {
 		if cl.Columns == 1 {
 			cl.Columns = 0
 		}
-		if s.cand.english {
-			cl.Title, cl.PageSize = "按 Tab 補全或修正拼字 · Esc 關閉", englishCandidateLimit
-		}
-		if cl.Kind != "" {
+		switch {
+		case cl.Kind != "":
 			cl.Title = s.paletteTitle()
-		}
-		// 照字面清單只有 Tab 換得到同一串按鍵的清單時才有標題（市值|2萬 的 2 / ㄉ）。
-		if !s.cand.mixed && cl.Length > 0 {
-			if tab := s.tabSwitches(); !s.cand.literal || tab {
-				cl.Title = "修改「" + s.candidateText() + "」"
-				if tab {
-					cl.Title += " · Tab 切換詞長"
-				}
+		case s.cand.english:
+			cl.Title, cl.PageSize = "按 Tab 補全或修正拼字 · Esc 關閉", englishCandidateLimit
+		default:
+			// 改組字區的清單一律是「修改「畫面上的樣子」」（待定按鍵、照字面、標點也是；P8），Tab 換得到別的清單才加提示。
+			cl.Title = "修改「" + s.candidateText() + "」"
+			if s.tabSwitches() {
+				cl.Title += " · Tab 切換詞長"
 			}
 		}
 		// 選字鍵含 j、k（asdfghjkl;）時它們是選字，不是換字。

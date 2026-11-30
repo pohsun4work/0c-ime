@@ -141,7 +141,7 @@ func TestCandidateBeforeCursorLiteralAndMixedBoundaries(t *testing.T) {
 			t.Fatalf("%+v", snap)
 		}
 		key(s, proto.KeyLeft)
-		snap = key(s, proto.KeyDown)
+		snap = s.Handle(proto.Request{Type: proto.Candidates}) // hello 的 o、整個 emoji 只有自己一個，↓ 不開（closeLoneList），範圍用開候選請求看
 		start, length := len(s.syls)-2, 1
 		if literal == "👨‍👩‍👧‍👦" {
 			start, length = 1, len([]rune(literal))
@@ -157,7 +157,7 @@ func TestCandidateBeforeCursorLiteralAndMixedBoundaries(t *testing.T) {
 	for _, k := range "hello" {
 		key(s, string(k))
 	}
-	snap := key(s, proto.KeyDown)
+	snap := s.Handle(proto.Request{Type: proto.Candidates}) // 只有 hello 自己，↓ 不開
 	if snap.Candidates == nil || !s.cand.mixed {
 		t.Fatalf("%+v", snap)
 	}
@@ -262,7 +262,7 @@ func TestCandidateAfterCursorAtTailLiteralBoundaries(t *testing.T) {
 	// 中英混打：未完成的英文仍開拼字候選；英文後的中文在句尾選自己的詞，不碰英文。
 	m := newSession()
 	mixedType(m, "hello")
-	if key(m, proto.KeyDown); m.cand == nil || !m.cand.mixed {
+	if m.Handle(proto.Request{Type: proto.Candidates}); m.cand == nil || !m.cand.mixed { // 只有 hello 自己，↓ 不開
 		t.Fatalf("pending English: %+v", m.cand)
 	}
 	m = newSession()

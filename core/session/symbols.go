@@ -251,12 +251,13 @@ func (s *Session) selectLiteral(id int) bool {
 	// 先移除被選區間，再逐字插入；游標停在新符號後，可直接繼續輸入。
 	start, length := c.start, c.length
 	s.cursor = start + length
-	// 原樣音節按 ↓ 又選回它自己：什麼都沒換，原按鍵（↓ 第二項）與選過的注音文紀錄都留著（#208）。
-	if c.syllable != nil && text == c.syllable.syllable().Text() {
+	// 選的就是畫面上的樣子（第一項）或原樣音節選回它自己：什麼都沒換，原按鍵、選過的注音文紀錄（#208）、
+	// 照字面留著的待定按鍵（2萬 的 2）都留著。
+	if text == s.spanText(start, length) {
 		s.cand = nil
 		return true
 	}
-	if c.syllable != nil && c.chars > 0 && id >= c.chars {
+	if 0 < id && id < c.chars {
 		s.selectSyllableChar(*c.syllable, start, length, text)
 		return true
 	}

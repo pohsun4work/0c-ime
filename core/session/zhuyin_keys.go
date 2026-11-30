@@ -91,7 +91,7 @@ func (s *Session) startKeyMakesChar(raw string) bool {
 //   - 照字面留下的鍵（我2 的 2）：後面緊接的一個空白一併拿掉（我2 天 → 我ㄉ天），打這個空白本來就是要出這個注音；要空白再按一次。
 //   - 鍵接空白出的中文字（-␣ 兒、t␣ 吃）選了最後的原樣注音：沒有空白要拿。
 //
-// 兩種都留成原樣音節、記下原按鍵，跟 c␣ 的 ㄏ 一樣 ↓ 第二項選得回去（2␣，空白也回來）；有空白的才算選過「按鍵＋空白」。
+// 兩種都留成原樣音節、記下原按鍵，跟 c␣ 的 ㄏ 一樣 ↓ 選得回去（2␣，空白也回來）；有空白的才算選過「按鍵＋空白」。
 func (s *Session) pickKeySymbol(start, length int, text string) bool {
 	if length != 1 {
 		return false

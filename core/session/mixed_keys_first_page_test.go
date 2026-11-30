@@ -55,7 +55,7 @@ func TestMixedPositionalKeysOnFirstPage(t *testing.T) {
 		s := positionalKeysSession()
 		mixedType(s, tc.keys)
 		snap := key(s, proto.KeyDown)
-		got := itemTexts(snap)
+		got := downItems(snap)
 		if len(got) < 2 || got[0] != tc.first || got[1] != tc.raw {
 			t.Errorf("%q 按 ↓ 第一頁：%q，要第一個 %s、第二個 %q", tc.keys, got, tc.first, tc.raw)
 			continue
@@ -71,10 +71,10 @@ func TestMixedPositionalKeysOnFirstPage(t *testing.T) {
 func TestMixedPositionalKeysInWordOnFirstPage(t *testing.T) {
 	s := positionalKeysSession()
 	mixedType(s, "cl3k27")
-	if got := itemTexts(key(s, proto.KeyDown)); len(got) < 2 || got[0] != "的" || got[1] != "k27" {
+	if got := downItems(key(s, proto.KeyDown)); len(got) < 2 || got[0] != "的" || got[1] != "k27" {
 		t.Errorf("cl3k27 按 ↓：%q，要第一個 的、第二個 k27", got)
 	}
-	if got := itemTexts(key(s, proto.KeyTab)); len(got) < 2 || got[0] != "好的" || got[1] != "cl3k27" {
+	if got := downItems(key(s, proto.KeyTab)); len(got) < 2 || got[0] != "好的" || got[1] != "cl3k27" {
 		t.Fatalf("cl3k27 按 ↓ Tab：%q，要第一個 好的、第二個 cl3k27", got)
 	}
 }
@@ -88,7 +88,7 @@ func TestMixedOrderedKeysStayLast(t *testing.T) {
 		s := positionalKeysSession()
 		mixedType(s, tc.keys)
 		snap := key(s, proto.KeyDown)
-		got := itemTexts(snap)
+		got := downItems(snap)
 		if second := len(got) > 1 && got[1] == tc.keys; second != tc.second {
 			t.Errorf("%q 按 ↓：%q，原按鍵排第二：%v，要 %v", tc.keys, got, second, tc.second)
 		}
