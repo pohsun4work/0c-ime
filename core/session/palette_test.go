@@ -260,7 +260,7 @@ func TestPalettePlatformLayoutAndLiteralReselection(t *testing.T) {
 	if s.cursor != 1 {
 		t.Fatal("cursor inside family cluster")
 	}
-	key(s, proto.KeyDown)
+	s.Handle(proto.Request{Type: proto.Candidates}) // 清單只有 emoji 自己，↓ 不開（closeLoneList）
 	if snap := key(s, "1"); snap.Text() != "我👨‍👩‍👧‍👦" {
 		t.Fatalf("reselection split emoji: %q", snap.Text())
 	}

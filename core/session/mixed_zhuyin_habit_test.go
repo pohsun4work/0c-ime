@@ -302,15 +302,6 @@ func TestZhuyinHabitOnlyFinalChoiceCounts(t *testing.T) {
 		t.Fatalf("選回 2 才提交不記：%v", m.Store.ZhuyinKeys)
 	}
 
-	s = zhuyinHabitSession(m)
-	typeRaw(s, "ji32 ")
-	downPick(t, s, 1, "ㄉ")
-	downPick(t, s, 1, "ㄉˊ")
-	key(s, proto.KeyEnter)
-	if len(m.Store.ZhuyinKeys) != 0 {
-		t.Fatalf("換成別的聲調不是這個選擇：%v", m.Store.ZhuyinKeys)
-	}
-
 	// 前字改過：記的是提交時畫面上的前字。
 	s = zhuyinHabitSession(m)
 	typeRaw(s, "ji32 ")
@@ -610,15 +601,6 @@ func TestZhuyinHabitPickOverCharKeepsNeuralDisplay(t *testing.T) {
 		}
 	}
 
-	// 原樣注音換聲調（c␣ 的 ㄏ ↓ ㄏˋ）也不改前面的字。
-	s := neural(zhuyinHabitModel())
-	if snap := typeRaw(s, "5p ji3c "); snap.Text() != "真窩ㄏ" {
-		t.Fatalf("真窩ㄏ：%q", snap.Text())
-	}
-	if snap := downPick(t, s, 2, "ㄏˋ"); snap.Text() != "真窩ㄏˋ" {
-		t.Errorf("換聲調不改前面的字：%q", snap.Text())
-	}
-
 	// 換掉的字在神經選的詞裡（窩兒）：詞的另一半留著。
 	lex, sys := lexicon.NewMem(), lm.NewMem()
 	for _, e := range []struct{ w, r string }{{"真", "ㄓㄣ"}, {"我", "ㄨㄛˇ"}, {"窩", "ㄨㄛˇ"}, {"兒", "ㄦ"}, {"窩兒", "ㄨㄛˇ ㄦ"}} {
@@ -627,7 +609,7 @@ func TestZhuyinHabitPickOverCharKeepsNeuralDisplay(t *testing.T) {
 	}
 	sys.SetUni("窩", 1e-5)
 	sys.SetUni("窩兒", 1e-6)
-	s = neural(personal.NewModel(lex, sys))
+	s := neural(personal.NewModel(lex, sys))
 	if snap := typeRaw(s, "5p ji3- "); snap.Text() != "真窩兒" {
 		t.Fatalf("真窩兒：%q", snap.Text())
 	}

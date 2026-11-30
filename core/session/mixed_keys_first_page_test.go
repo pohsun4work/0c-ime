@@ -1,7 +1,6 @@
 package session
 
 import (
-	"slices"
 	"testing"
 
 	"github.com/0c-biggo/0c-ime/core/english"
@@ -56,7 +55,7 @@ func TestMixedPositionalKeysOnFirstPage(t *testing.T) {
 		s := positionalKeysSession()
 		mixedType(s, tc.keys)
 		snap := key(s, proto.KeyDown)
-		got := itemTexts(snap)
+		got := downItems(snap)
 		if len(got) < 2 || got[0] != tc.first || got[1] != tc.raw {
 			t.Errorf("%q 按 ↓ 第一頁：%q，要第一個 %s、第二個 %q", tc.keys, got, tc.first, tc.raw)
 			continue
@@ -68,18 +67,15 @@ func TestMixedPositionalKeysOnFirstPage(t *testing.T) {
 	}
 }
 
-// #274：照位置組出的字在詞裡（cl3k27 的「好的」）時，↓ 的詞清單第二個是整串原按鍵，後面接的單字清單裡
-// k27 也排單字段第二，都在第一頁。
+// #274：照位置組出的字在詞裡（cl3k27 的「好的」）時，↓ 先開的單字清單 k27 排第二，Tab 換成的詞清單第二個是整串原按鍵。
 func TestMixedPositionalKeysInWordOnFirstPage(t *testing.T) {
 	s := positionalKeysSession()
 	mixedType(s, "cl3k27")
-	got := itemTexts(key(s, proto.KeyDown))
-	if len(got) < 2 || got[0] != "好的" || got[1] != "cl3k27" {
-		t.Fatalf("cl3k27 按 ↓：%q，要第一個 好的、第二個 cl3k27", got)
+	if got := downItems(key(s, proto.KeyDown)); len(got) < 2 || got[0] != "的" || got[1] != "k27" {
+		t.Errorf("cl3k27 按 ↓：%q，要第一個 的、第二個 k27", got)
 	}
-	single := slices.Index(got, "的")
-	if single < 0 || single+1 >= len(got) || got[single+1] != "k27" {
-		t.Errorf("cl3k27 按 ↓ 第一頁的單字段：%q，要 的 後面緊接 k27", got)
+	if got := downItems(key(s, proto.KeyTab)); len(got) < 2 || got[0] != "好的" || got[1] != "cl3k27" {
+		t.Fatalf("cl3k27 按 ↓ Tab：%q，要第一個 好的、第二個 cl3k27", got)
 	}
 }
 
@@ -92,7 +88,7 @@ func TestMixedOrderedKeysStayLast(t *testing.T) {
 		s := positionalKeysSession()
 		mixedType(s, tc.keys)
 		snap := key(s, proto.KeyDown)
-		got := itemTexts(snap)
+		got := downItems(snap)
 		if second := len(got) > 1 && got[1] == tc.keys; second != tc.second {
 			t.Errorf("%q 按 ↓：%q，原按鍵排第二：%v，要 %v", tc.keys, got, second, tc.second)
 		}

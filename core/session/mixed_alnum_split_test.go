@@ -74,7 +74,7 @@ func TestMixedAlnumTokenSplitKeeps(t *testing.T) {
 func TestMixedDigitAfterAlnumKeysSecond(t *testing.T) {
 	s := alnumSplitSession()
 	mixedType(s, "h2642k7")
-	if got := itemTexts(key(s, proto.KeyDown)); len(got) < 2 || got[0] != "的" || got[1] != "2k7" {
+	if got := downItems(key(s, proto.KeyDown)); len(got) < 2 || got[0] != "的" || got[1] != "2k7" {
 		t.Fatalf("h2642k7 按 ↓：%q，要第一個 的、第二個 2k7", got)
 	}
 	s.Handle(proto.Request{Type: proto.Select, Index: 1})
@@ -83,7 +83,7 @@ func TestMixedDigitAfterAlnumKeysSecond(t *testing.T) {
 	}
 	s = alnumSplitSession()
 	mixedType(s, "h264ji3")
-	if got := itemTexts(key(s, proto.KeyDown)); len(got) > 1 && got[1] == "ji3" {
+	if got := downItems(key(s, proto.KeyDown)); len(got) > 1 && got[1] == "ji3" {
 		t.Errorf("h264ji3 按 ↓：%q，照順序打的原按鍵不必排第二", got)
 	}
 }

@@ -101,7 +101,7 @@ func TestMixedTokenWordOffersKeys(t *testing.T) {
 	} {
 		s := tokenBoundarySession()
 		mixedType(s, tc.keys)
-		got := itemTexts(key(s, proto.KeyDown))
+		got := downItems(key(s, proto.KeyDown))
 		if !slices.Contains(got, tc.want) {
 			t.Errorf("%q 的 ↓ 應有原按鍵 %q：%q", tc.keys, tc.want, got)
 		}
@@ -116,7 +116,7 @@ func TestMixedLiteralTokenOffersCharacters(t *testing.T) {
 		s := tokenBoundarySession()
 		mixedType(s, tc.keys)
 		snap := key(s, proto.KeyDown)
-		got := itemTexts(snap)
+		got := downItems(snap)
 		if len(got) < 2 || got[0] != tc.keys || !slices.Contains(got, tc.want) {
 			t.Fatalf("%q 的 ↓：%q", tc.keys, got)
 		}
@@ -128,7 +128,7 @@ func TestMixedLiteralTokenOffersCharacters(t *testing.T) {
 	}
 	s := tokenBoundarySession()
 	mixedType(s, "kevin87")
-	if got := itemTexts(key(s, proto.KeyDown)); slices.Contains(got, "kevi挱") {
+	if got := downItems(key(s, proto.KeyDown)); slices.Contains(got, "kevi挱") {
 		t.Errorf("kevin87 的 ↓ 不該列罕用字：%q", got)
 	}
 }
@@ -153,9 +153,9 @@ func TestMixedTokenDigitsTurnBackOnNextDigit(t *testing.T) {
 	s := tokenBoundarySession()
 	mixedType(s, "GT103")
 	snap := key(s, proto.KeyDown)
-	id := slices.Index(itemTexts(snap), "版")
+	id := slices.Index(downItems(snap), "版")
 	if id < 0 {
-		t.Fatalf("GT103 的 ↓ 應有版：%q", itemTexts(snap))
+		t.Fatalf("GT103 的 ↓ 應有版：%q", downItems(snap))
 	}
 	s.Handle(proto.Request{Type: proto.Select, Index: snap.Candidates.Items[id].ID})
 	mixedType(s, "0")
@@ -246,14 +246,14 @@ func TestMixedTokenDigitsPendingAn(t *testing.T) {
 	s = tokenBoundarySession()
 	mixedType(s, "GT103")
 	snap := key(s, proto.KeyDown)
-	s.Handle(proto.Request{Type: proto.Select, Index: snap.Candidates.Items[slices.Index(itemTexts(snap), "版")].ID})
+	s.Handle(proto.Request{Type: proto.Select, Index: snap.Candidates.Items[slices.Index(downItems(snap), "版")].ID})
 	if got := mixedType(s, "04").Text(); got != "GT版案" {
 		t.Errorf("選過的字接 04：%q", got)
 	}
 	s = tokenBoundarySession()
 	mixedType(s, "GT1030")
 	snap = key(s, proto.KeyDown)
-	s.Handle(proto.Request{Type: proto.Select, Index: snap.Candidates.Items[slices.Index(itemTexts(snap), "0")].ID})
+	s.Handle(proto.Request{Type: proto.Select, Index: snap.Candidates.Items[slices.Index(downItems(snap), "0")].ID})
 	if got := key(s, proto.KeyEnter).Commit; got != "GT版0" {
 		t.Errorf("↓ 選了 0：%q", got)
 	}
@@ -268,9 +268,9 @@ func TestMixedTokenDigitsThenSpaceRecoverable(t *testing.T) {
 	pick := func(want string) {
 		t.Helper()
 		snap := key(s, proto.KeyDown)
-		id := slices.Index(itemTexts(snap), want)
+		id := slices.Index(downItems(snap), want)
 		if id < 0 {
-			t.Fatalf("↓ 應有 %q：%q", want, itemTexts(snap))
+			t.Fatalf("↓ 應有 %q：%q", want, downItems(snap))
 		}
 		s.Handle(proto.Request{Type: proto.Select, Index: snap.Candidates.Items[id].ID})
 	}

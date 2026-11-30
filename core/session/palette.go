@@ -90,8 +90,17 @@ func (s *Session) gridMove(key string) {
 	}
 }
 
+// candidateText 是清單要改的範圍在畫面上的樣子；待定按鍵、打到一半的注音不在組字區裡，是清單第一項（全形時照全形）。
+// 頭尾的空白不寫（app␣ 的清單連空白一起換，標題是 app）。
 func (s *Session) candidateText() string {
-	return s.spanText(s.cand.span(s.cand.cursor))
+	if c := s.cand; c.mixed || c.pending {
+		return s.mixedLiteralText(c.items[0].Entry.Surface)
+	}
+	text := s.spanText(s.cand.start, s.cand.length)
+	if trimmed := strings.TrimSpace(text); trimmed != "" {
+		return trimmed
+	}
+	return text
 }
 
 // spanText 是組字區 [start, start+length) 目前顯示的文字。Candidate positions count syllables,

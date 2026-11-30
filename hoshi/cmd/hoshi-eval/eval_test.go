@@ -215,13 +215,15 @@ func TestRenderReportCompare(t *testing.T) {
 	base := Run{Label: "官方", Sets: []SetResult{{Name: "mix", Cases: []CaseResult{
 		{Case: Case{ID: "1", Want: "甲"}, Got: "甲", Steps: []Step{step(1000)}},
 		{Case: Case{ID: "2", Want: "乙"}, Got: "x", Steps: []Step{step(1000)}},
+		{Case: Case{ID: "3", Want: "丙"}, Got: "丙", Steps: []Step{step(70000)}},
 	}}}}
 	cur := Run{Label: "fork", Sets: []SetResult{{Name: "mix", Cases: []CaseResult{
-		{Case: Case{ID: "1", Want: "甲"}, Got: "y", Steps: []Step{step(45000)}},
+		{Case: Case{ID: "1", Want: "甲"}, Got: "y", Steps: []Step{step(60000)}},
 		{Case: Case{ID: "2", Want: "乙"}, Got: "乙", Steps: []Step{step(1000)}},
+		{Case: Case{ID: "3", Want: "丙"}, Got: "丙", Steps: []Step{step(60000)}}, // 超過 55 ms 但比對照快：不算
 	}}}}
 	md := renderReport(cur, &base)
-	for _, want := range []string{"| mix | 2 | 1 | 50.0% | 50.0% | 1 | 1 | 2 | 0 | 0 |", "| 44.0 | 1 |", "mix：變差 1 句", "mix：變好 1 句"} {
+	for _, want := range []string{"| mix | 3 | 2 | 66.7% | 66.7% | 1 | 1 | 2 | 0 | 0 |", "| 59.0 | 1 |", "mix：變差 1 句", "mix：變好 1 句"} {
 		if !strings.Contains(md, want) {
 			t.Errorf("報告裡沒有 %q：\n%s", want, md)
 		}

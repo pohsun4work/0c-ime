@@ -480,52 +480,70 @@ func (s *Session) acceptMixed() bool {
 	return ok
 }
 
+// openMixedCandidates 開待定按鍵的 ↓ 清單，跟其他改組字區的清單同一種排法（P8）：第一個是畫面上的樣子，接著中文字、英文字，
+// 照順序打的原按鍵、注音排最後（ji3a 是 a / and / as / are / at / ㄇ；ji3ap 畫面是 ㄇㄣ 時原按鍵 ap 在最後）。
+// 不照順序的原按鍵（u2, 畫面是 ㄉㄧㄝ）是另一種可能，排第二。
+// 畫面上的樣子不是清單裡的哪一項（照空白的決定顯示的 aㄆㄚ）時補在第一個，選了不動。
 func (s *Session) openMixedCandidates() {
-	if s.mixed.raw == "" {
+	raw := s.mixed.raw
+	if raw == "" {
 		return
 	}
-	c := &candState{start: s.cursor, mixed: true}
-	seen := map[string]bool{}
-	add := func(text string) {
-		if text != "" && !seen[text] {
-			seen[text] = true
-			c.items = append(c.items, rawCandidate(text))
-		}
+	type entry struct{ text, char string }
+	var all []entry
+	inOrder := s.typedInOrder(raw)
+	if !inOrder {
+		all = append(all, entry{text: raw})
 	}
-	add(s.mixed.raw) // The original keys are always reachable.
-	// #146：照字面留下、結尾是聲調鍵的按鍵（句首或空白、英文後的 u1,6、u2,6）有完整讀音時，
-	// 原按鍵後面接著列那個讀音的中文字，選了就是那個字；預設顯示仍是原按鍵。
-	if at, syl, chars := s.mixedToneChars(); len(chars) > 0 {
-		c.mixedAt, c.mixedSyl, c.mixedChars = at, syl, map[int]string{}
-		for _, char := range chars {
-			if text := s.mixed.raw[:at] + char; !seen[text] {
-				c.mixedChars[len(c.items)] = char
-				add(text)
-			}
-		}
+	// #146：照字面留下、結尾是聲調鍵的按鍵（句首或空白、英文後的 u1,6、u2,6）有完整讀音時列那個讀音的中文字，
+	// 選了就是那個字；預設顯示仍是原按鍵。
+	at, syl, chars := s.mixedToneChars()
+	for _, char := range chars {
+		all = append(all, entry{raw[:at] + char, char})
 	}
-	if comp, ok := s.mixedComposer(s.mixed.raw); ok {
-		add(comp.String())
+	for _, word := range s.englishPrefix(raw, 5) {
+		all = append(all, entry{text: word.Text})
 	}
-	if text, ok := s.repairedText(s.mixed.raw); ok {
-		add(text)
+	for _, word := range s.englishCorrections(raw, 3) {
+		all = append(all, entry{text: word.Text})
+	}
+	if inOrder {
+		all = append(all, entry{text: raw})
+	}
+	if comp, ok := s.mixedComposer(raw); ok {
+		all = append(all, entry{text: comp.String()})
+	}
+	if text, ok := s.repairedText(raw); ok {
+		all = append(all, entry{text: text})
 	}
 	// 結尾是聲調鍵、但組不成中文而照字面顯示的按鍵（co6）：混打照舊顯示原按鍵，↓ 另給帶聲調的
 	// 原樣注音（ㄏㄟˊ），與一般模式原樣留下的音節相同（#109）。
-	if raw := s.mixed.raw; len(raw) > 1 {
+	if len(raw) > 1 {
 		if sym, ok := layout.Standard.Symbol(rune(raw[len(raw)-1])); ok && zhuyin.ClassOf(sym) == zhuyin.Tone {
 			if comp, ok := s.mixedComposer(raw[:len(raw)-1]); ok {
 				if done, ok := comp.Add(sym); ok {
-					add(string(done))
+					all = append(all, entry{text: string(done)})
 				}
 			}
 		}
 	}
-	for _, word := range s.englishPrefix(s.mixed.raw, 5) {
-		add(word.Text)
+	c := &candState{start: s.cursor, mixed: true, mixedAt: at, mixedSyl: syl, mixedChars: map[int]string{}}
+	shown := entry{text: s.mixedText()}
+	if i := slices.IndexFunc(all, func(e entry) bool { return e.text == shown.text }); i >= 0 {
+		shown = all[i]
+	} else {
+		c.flips = map[int]flipPick{0: {keep: true}}
 	}
-	for _, word := range s.englishCorrections(s.mixed.raw, 3) {
-		add(word.Text)
+	seen := map[string]bool{}
+	for _, e := range append([]entry{shown}, all...) {
+		if e.text == "" || seen[e.text] {
+			continue
+		}
+		seen[e.text] = true
+		if e.char != "" {
+			c.mixedChars[len(c.items)] = e.char
+		}
+		c.items = append(c.items, rawCandidate(e.text))
 	}
 	s.cand = c
 }
@@ -732,19 +750,27 @@ func (s *Session) finishMixedTone(key string) bool {
 	}
 	var act mixedToneAction
 	var visit *mixedRevisit
+	var gap float64
 	if key == " " && s.mixed.choice == 0 {
 		_, act, visit = s.mixedSpaceAction() // 組字區照著顯示的那個決定
+		gap = s.spaceMemo.gap
 	} else {
-		act, visit, _, _ = s.neuralMixedTone(s.decideMixedTone(raw, key, sym), raw, key, sym)
+		act, visit, gap, _ = s.neuralMixedTone(s.decideMixedTone(raw, key, sym), raw, key, sym)
 	}
 	if visit != nil && act.kind == mixedToneLiteral {
 		act = mixedToneAction{kind: mixedToneSpace} // 照原樣接空白（同 mixedKey）在這裡打，才記得到回頭比的位置
 	}
+	// 神經比過兩種以上的切法（gap 是有限的正數；規則自己決定的是 +Inf，沒問到的是 0）才算判過，↓ 才翻邊。
+	judged := act.kind == mixedToneSyllable && gap > 0 && !math.IsInf(gap, 1)
 	before := len(s.syls)
 	if !s.applyMixedTone(act, key, sym) {
 		return false
 	}
-	if added := len(s.syls) - before; visit != nil && added > 0 && s.cursor == len(s.syls) {
+	added := len(s.syls) - before
+	if judged {
+		s.markJudged(s.cursor-added, raw[:act.at])
+	}
+	if visit != nil && added > 0 && s.cursor == len(s.syls) {
 		v := *visit // spaceMemo 留著的那份不跟著改
 		v.start, v.syls, v.checked = s.cursor-added, slices.Clone(s.syls[s.cursor-added:]), len(s.syls)
 		s.keepRevisit(&v)
@@ -845,13 +871,9 @@ func (s *Session) applyMixedTone(act mixedToneAction, key string, sym rune) bool
 	raw := s.mixed.raw
 	switch act.kind {
 	case mixedToneSyllable:
+		open := s.mixed.choice == 0 && !s.mixed.chosen && s.mixed.assistedPrefix == 0
 		s.clearMixed()
-		if act.plain {
-			s.insertMixedLiteral(raw[:act.at], false, false)
-		} else {
-			s.insertMixedPrefix(raw[:act.at], false, false)
-		}
-		s.insertMixedSyllables(act.syls, raw[act.at:]+key)
+		s.insertMixedRun(raw[:act.at], act.plain, act.syls, raw[act.at:]+key, open)
 	case mixedToneSpace:
 		s.flushMixed()
 		s.insertMixedLiteral(" ", false, false)
@@ -872,6 +894,21 @@ func (s *Session) applyMixedTone(act mixedToneAction, key string, sym rune) bool
 		return false
 	}
 	return true
+}
+
+// insertMixedRun 插入同一串按鍵切成的前段（照字面；plain 時結尾的符號不單獨插入）與音節，open（沒選過）時前段記成待定按鍵（keepRunPrefix）。
+func (s *Session) insertMixedRun(prefix string, plain bool, syls []zhuyin.Syllable, keys string, open bool) {
+	start := s.cursor
+	if plain {
+		s.insertMixedLiteral(prefix, false, false)
+	} else {
+		s.insertMixedPrefix(prefix, false, false)
+	}
+	end := s.cursor
+	s.insertMixedSyllables(syls, keys)
+	if open {
+		s.keepRunPrefix(start, end, prefix)
+	}
 }
 
 // mixedKeepable：待定按鍵以 choice 顯示時，加上 tone 能不能原樣留成注音（keepMixedSyllable）。
@@ -1452,18 +1489,28 @@ func (s *Session) keysInSyllableOrder(keys string) bool {
 // 按鍵不照聲母、介音、韻母的順序（#119 的 k27、i16，#256 的 2/u4、u2/4、9j4）。照順序打的（ji3、ru04）不算。
 func (s *Session) positionalKeysIn(pos, length int) bool {
 	for at := pos; at < pos+length; at++ {
-		keys := s.mixedKeys[at]
-		if keys == "" {
-			continue
-		}
-		if sym, ok := layout.Standard.Symbol(rune(keys[len(keys)-1])); keys[len(keys)-1] == ' ' || ok && zhuyin.ClassOf(sym) == zhuyin.Tone {
-			keys = keys[:len(keys)-1]
-		}
-		if keys != "" && !s.keysInSyllableOrder(keys) {
+		if keys := s.mixedKeys[at]; keys != "" && !s.typedInOrder(keys) {
 			return true
 		}
 	}
 	return false
+}
+
+// typedInOrder：去掉結尾的聲調鍵或空白後，按鍵照聲母、介音、韻母的順序打（ji3、ru04、ap）。
+func (s *Session) typedInOrder(keys string) bool {
+	if settles(keys) {
+		keys = keys[:len(keys)-1]
+	}
+	return keys == "" || s.keysInSyllableOrder(keys)
+}
+
+// settles：按鍵以聲調鍵（含一聲的空白）結尾。
+func settles(keys string) bool {
+	if keys == "" {
+		return false
+	}
+	sym, ok := layout.Standard.Symbol(rune(keys[len(keys)-1]))
+	return ok && zhuyin.ClassOf(sym) == zhuyin.Tone
 }
 
 // digitAfterAlnumKeys（#249）：at 是數字鍵開頭打出的字，緊接在照字面的數字後面（h264 的 2k7、Q2 的 2k7，mixedAfterAlnum 從數字裡切開）：
@@ -1971,17 +2018,17 @@ func (s *Session) englishCorrections(text string, limit int) []english.Candidate
 }
 
 // zhuyinKey 非零時，這格是單一注音鍵＋空白留下的注音符號，提交時據以更新選過的注音文（zhuyin_keys.go，#208）。
+// judged 非空時，這格是神經判過的混打音節（判定時的讀音），prefix 是同一串按鍵照字面留在它前面的前段，↓ 據以列其他切法（flip.go）。
 type mixedOrigin struct {
 	assisted, explicit bool
 	zhuyinKey          zhuyinKeyOrigin
+	judged             zhuyin.Syllable
+	prefix             string
 }
 
 func (s *Session) insertMixedLiteral(text string, assisted, explicit bool) {
 	at := s.cursor
-	if s.fullWidth && !s.english {
-		text = s.fullWidthText(text) // 全形時混打照常，英數與空白照微軟打全形（hello␣ → ｈｅｌｌｏ　）
-	}
-	s.insertLiteral(text)
+	s.insertLiteral(s.mixedLiteralText(text)) // 全形時英數與空白照微軟打全形（hello␣ → ｈｅｌｌｏ　）
 	if s.mixedOrigins == nil {
 		s.mixedOrigins = map[int]mixedOrigin{}
 	}

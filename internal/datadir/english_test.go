@@ -126,10 +126,18 @@ func TestFullEnglishPackKeepsFirstToneChinese(t *testing.T) {
 	do(proto.Request{Type: proto.Key, Key: "u"})
 	do(proto.Request{Type: proto.Key, Key: "p"})
 	snap = do(proto.Request{Type: proto.Candidates})
-	if snap.Candidates == nil || snap.Candidates.Items[0].Text != "up" {
+	raw := -1
+	if snap.Candidates != nil {
+		for _, item := range snap.Candidates.Items {
+			if item.Text == "up" { // 畫面上的 ㄧㄣ 排第一，照順序打的原按鍵排最後（P8）
+				raw = item.ID
+			}
+		}
+	}
+	if raw < 0 {
 		t.Fatalf("missing raw English: %+v", snap)
 	}
-	do(proto.Request{Type: proto.Select, Index: snap.Candidates.Items[0].ID})
+	do(proto.Request{Type: proto.Select, Index: raw})
 	do(proto.Request{Type: proto.Key, Key: " "})
 	if snap = do(proto.Request{Type: proto.Commit}); snap.Commit != "up " {
 		t.Fatalf("explicit English commit: %+v", snap)

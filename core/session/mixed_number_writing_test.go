@@ -268,7 +268,7 @@ func TestMixedCompleteReadingAfterChineseBeforeEnglishNumberGuard(t *testing.T) 
 	s := numberWritingSession()
 	mixedType(s, "ji3u2,")
 	key(s, proto.KeyDown)
-	s.Handle(proto.Request{Type: proto.Select, Index: 0}) // 明確選原按鍵
+	s.Handle(proto.Request{Type: proto.Select, Index: 1}) // 明確選原按鍵（畫面上的 ㄉㄧㄝ 排第一，不照順序的原按鍵排第二）
 	if snap := mixedType(s, "60"); snap.Text() != "我u2,60" {
 		t.Fatalf("明確選原按鍵後仍應維持識別字：%q", snap.Text())
 	}

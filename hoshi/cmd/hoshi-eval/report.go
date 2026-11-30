@@ -12,8 +12,8 @@ import (
 	"github.com/0c-biggo/0c-ime/internal/eval"
 )
 
-// budget 是每鍵比基準多花的上限（規格：每鍵最多比官方多 30 ms）。
-const budget = 30 * time.Millisecond
+// budget 是每鍵的時間上限（規格：每鍵 55 ms；官方本來就超過的鍵，不比官方慢就算過）。
+const budget = 55 * time.Millisecond
 
 func reportCommand(args []string) error {
 	fs := flag.NewFlagSet("report", flag.ExitOnError)
@@ -76,15 +76,15 @@ func renderReport(cur Run, base *Run) string {
 		p("\n**兩次執行每句跑的次數不同（%d、%d），耗時比較會偏。**\n", cur.Repeat, base.Repeat)
 	}
 
-	var diffs []setDiff
+	baseSets := map[string]SetResult{} // 沒有對照時是空的：diffSet 只算超過 budget 的鍵
 	if base != nil {
-		baseSets := map[string]SetResult{}
 		for _, s := range base.Sets {
 			baseSets[s.Name] = s
 		}
-		for _, s := range cur.Sets {
-			diffs = append(diffs, diffSet(s, baseSets[s.Name]))
-		}
+	}
+	var diffs []setDiff
+	for _, s := range cur.Sets {
+		diffs = append(diffs, diffSet(s, baseSets[s.Name]))
 	}
 
 	p("\n## 總覽\n\n")
@@ -117,9 +117,9 @@ func renderReport(cur Run, base *Run) string {
 
 	p("\n## 每鍵耗時（毫秒）\n\n")
 	if base == nil {
-		p("| 語料 | 送進引擎的鍵 | p50 | p95 | p99 | 最大 |\n|---|---:|---:|---:|---:|---:|\n")
+		p("| 語料 | 送進引擎的鍵 | p50 | p95 | p99 | 最大 | 超過 %d ms 的鍵 |\n|---|---:|---:|---:|---:|---:|---:|\n", budget.Milliseconds())
 	} else {
-		p("| 語料 | 送進引擎的鍵 | p50 | p95 | p99 | 最大 | 比對照多 p95 | 比對照多最大 | 多超過 %d ms 的鍵 |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|\n", budget.Milliseconds())
+		p("| 語料 | 送進引擎的鍵 | p50 | p95 | p99 | 最大 | 比對照多 p95 | 比對照多最大 | 超過 %d ms 又比對照慢的鍵 |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|\n", budget.Milliseconds())
 	}
 	for i, s := range cur.Sets {
 		var spent []time.Duration
@@ -131,15 +131,10 @@ func renderReport(cur Run, base *Run) string {
 			}
 		}
 		p("| %s | %d | %s | %s | %s | %s |", s.Name, len(spent), ms(spent, 50), ms(spent, 95), ms(spent, 99), ms(spent, 100))
-		if base != nil {
-			extra := diffs[i].extra
-			over := 0
-			for _, v := range extra {
-				if v > budget {
-					over++
-				}
-			}
-			p(" %s | %s | %d |", ms(extra, 95), ms(extra, 100), over)
+		if d := diffs[i]; base == nil {
+			p(" %d |", d.over)
+		} else {
+			p(" %s | %s | %d |", ms(d.extra, 95), ms(d.extra, 100), d.over)
 		}
 		p("\n")
 	}
@@ -170,6 +165,7 @@ type setDiff struct {
 	fixed, broken, changed []CaseResult
 	baseGot                map[string]string
 	extra                  []time.Duration // 同一句、同一鍵（兩邊都送進引擎）這次比對照多花的時間
+	over                   int             // 超過 budget 又比對照慢的鍵；對照沒有同一鍵的，超過就算
 }
 
 func diffSet(cur, base SetResult) setDiff {
@@ -180,6 +176,19 @@ func diffSet(cur, base SetResult) setDiff {
 	}
 	for _, c := range cur.Cases {
 		o, ok := byID[c.ID]
+		paired := ok && len(o.Steps) == len(c.Steps)
+		for i, st := range c.Steps {
+			if !st.Sent {
+				continue
+			}
+			both := paired && o.Steps[i].Sent
+			if both {
+				d.extra = append(d.extra, time.Duration(st.EngineUS-o.Steps[i].EngineUS)*time.Microsecond)
+			}
+			if time.Duration(st.EngineUS)*time.Microsecond > budget && (!both || st.EngineUS > o.Steps[i].EngineUS) {
+				d.over++
+			}
+		}
 		if !ok {
 			continue
 		}
@@ -196,13 +205,6 @@ func diffSet(cur, base SetResult) setDiff {
 		}
 		if c.Got != o.Got {
 			d.changed = append(d.changed, c)
-		}
-		if len(o.Steps) == len(c.Steps) {
-			for i, st := range c.Steps {
-				if st.Sent && o.Steps[i].Sent {
-					d.extra = append(d.extra, time.Duration(st.EngineUS-o.Steps[i].EngineUS)*time.Microsecond)
-				}
-			}
 		}
 	}
 	return d
