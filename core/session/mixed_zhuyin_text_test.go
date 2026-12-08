@@ -83,7 +83,7 @@ func TestMixedLoneInitialSpaceKeepsZhuyin(t *testing.T) {
 	if snap := keys(s, "h", "e", "l", "l", "o", " "); snap.Text() != "a hello " {
 		t.Fatalf("英文字照舊接空白：%q", snap.Text())
 	}
-	// 照原樣顯示成數字的 2、1 不受影響（#162：1 ㄅ、2 ㄉ 自己沒有字，照舊是數字）。
+	// 一聲沒有字的 2（ㄉ）接空白照舊出原按鍵加空白（規格「數字」）。
 	s = zhuyinTextSession()
 	typeSyl(s, "ㄨㄛˇ")
 	if snap := keys(s, "2", " "); snap.Text() != "我2 " {
@@ -98,10 +98,10 @@ func TestMixedPhoneticChoiceThenNextSyllable(t *testing.T) {
 	typeSyl(s, "ㄨㄛˇ")
 	key(s, "2")
 	items := downItems(key(s, proto.KeyDown))
-	if len(items) < 2 || items[0] != "2" || items[1] != "ㄉ" {
-		t.Fatalf("2 按 ↓ 應為 2、ㄉ：%q", items)
+	if len(items) < 2 || items[0] != "ㄉ" || items[1] != "2" {
+		t.Fatalf("2 按 ↓ 應為 ㄉ、2：%q", items)
 	}
-	s.Handle(proto.Request{Type: proto.Select, Index: 1})
+	pickText(t, s, "ㄉ")
 	if snap := keys(s, "w", "u", "0", " "); snap.Text() != "我ㄉ天" {
 		t.Fatalf("我 2 ↓ㄉ wu0␣ 應為 我ㄉ天：%q", snap.Text())
 	}
@@ -113,14 +113,14 @@ func TestMixedPhoneticChoiceThenNextSyllable(t *testing.T) {
 	s = zhuyinTextSession()
 	typeSyl(s, "ㄨㄛˇ")
 	keys(s, "2", proto.KeyDown)
-	s.Handle(proto.Request{Type: proto.Select, Index: 1})
+	pickText(t, s, "ㄉ")
 	if snap := key(s, " "); snap.Text() != "我ㄉ" {
 		t.Fatalf("2 ↓ㄉ␣ 應為 我ㄉ：%q", snap.Text())
 	}
-	if snap := keys(s, "1", proto.KeyDown); len(downItems(snap)) < 2 || downItems(snap)[1] != "ㄅ" {
+	if snap := keys(s, "1", proto.KeyDown); !slices.Contains(downItems(snap), "ㄅ") {
 		t.Fatalf("1 按 ↓ 應有 ㄅ：%q", downItems(snap))
 	}
-	s.Handle(proto.Request{Type: proto.Select, Index: 1})
+	pickText(t, s, "ㄅ")
 	if snap := keys(s, "c", " "); snap.Text() != "我ㄉㄅㄏ" {
 		t.Fatalf("我ㄉㄅㄏ：%q", snap.Text())
 	}
@@ -129,7 +129,7 @@ func TestMixedPhoneticChoiceThenNextSyllable(t *testing.T) {
 	s = zhuyinTextSession()
 	typeSyl(s, "ㄨㄛˇ")
 	keys(s, "2", proto.KeyDown)
-	s.Handle(proto.Request{Type: proto.Select, Index: 1})
+	pickText(t, s, "ㄉ")
 	if snap := keys(s, "k", "7"); snap.Text() != "我的" {
 		t.Fatalf("2 ↓ㄉ k7 應為 我的：%q", snap.Text())
 	}

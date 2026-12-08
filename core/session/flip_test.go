@@ -255,10 +255,10 @@ func TestDownListsShownFirstZhuyinLast(t *testing.T) {
 	s = splitSession(nil, nil)
 	mixedType(s, "ji32")
 	snap = key(s, proto.KeyDown)
-	if got := downItems(snap); !slices.Equal(got, []string{"2", "ㄉ"}) || snap.Candidates.Title != "修改「2」" {
+	if got := downItems(snap); !slices.Equal(got, []string{"ㄉ", "2"}) || snap.Candidates.Title != "修改「ㄉ」" {
 		t.Fatalf("待定的 2 按 ↓：%q %q", snap.Candidates.Title, got)
 	}
-	s.Handle(proto.Request{Type: proto.Select, Index: 1})
+	pickText(t, s, "ㄉ")
 	key(s, "Ctrl+,")
 	key(s, proto.KeyLeft)
 	key(s, proto.KeyLeft)

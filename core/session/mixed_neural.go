@@ -108,7 +108,7 @@ func (s *Session) neuralMixedTone(act mixedToneAction, raw, key string, tone run
 		}
 	}
 	// 回頭再比的：照原樣接空白（win115␣ 的 win115，後文 後 讓 win11之 翻過來）、中文音節；整串組成一個音節的
-	// 只有英文字典的詞、英數詞（up␣ 的 音、mp3 的 允）、有數字鍵的（5␣ 的 之，後文 分鐘 讓 5 翻過來），純中文（c96 的 還）不比。
+	// 只有英文字典的詞、英數詞（up␣ 的 音、mp3 的 允）、有數字鍵的（2j04 的 斷，後文讓 2萬 翻過來），純中文（c96 的 還）不比。
 	// 贏其他切法 mixedRevisitGap 以上的（cl3 的 好）後文也翻不過來，不比。
 	literal := act.kind == mixedToneLiteral && key == " "
 	chinese := act.kind == mixedToneSyllable && (act.at > 0 || len(act.syls) > 1 || s.mixedEnglishWord(raw) ||
@@ -407,7 +407,7 @@ func (s *Session) spaceSure() bool {
 func (s *Session) spaceShown() (int, zhuyin.Syllable, bool) {
 	raw := s.mixed.raw
 	letters := strings.ContainsFunc(raw, unicode.IsLetter)
-	if s.vocabEnglish(raw) || s.zhuyinKeyHabit(raw) || !letters && !strings.ContainsFunc(raw, unicode.IsDigit) && !s.punctKeyWord(raw) {
+	if s.digitsPending() || s.vocabEnglish(raw) || s.zhuyinKeyHabit(raw) || !letters && !strings.ContainsFunc(raw, unicode.IsDigit) && !s.punctKeyWord(raw) {
 		return 0, "", false
 	}
 	_, act, _ := s.mixedSpaceAction()
@@ -426,7 +426,8 @@ func (s *Session) spaceShown() (int, zhuyin.Syllable, bool) {
 // Tab 的「另一個」是規則的注音。
 func (s *Session) spaceNeuralLiteral() bool {
 	raw := s.mixed.raw
-	if !strings.ContainsFunc(raw, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) || s.vocabEnglish(raw) || s.zhuyinKeyHabit(raw) {
+	if !strings.ContainsFunc(raw, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) || s.digitsPending() ||
+		s.vocabEnglish(raw) || s.zhuyinKeyHabit(raw) {
 		return false
 	}
 	rule, act, _ := s.mixedSpaceAction()
@@ -443,12 +444,12 @@ func (s *Session) mixedNeuralReady() bool {
 // mixedNeuralWanted：純中文不多問神經。待定按鍵要有英文字母，而且是英文字典的詞（up␣ 照規則是 音）、
 // 接聲調鍵是 alnum.tsv 照舊出字的英數詞（mp3 照規則是 允），或規則結果不是整串照順序組成一個音節，
 // 或有數字、大寫或符號（整串照順序組成一個音節時注音的數字、標點鍵不算：2k7 的、q96 排，除非數字鍵開頭、
-// 後段也組得成：2j04 的 斷 對 2萬）；或沒有字母、有數字（10␣ 的 班 對 10、205;␣ 的 205; 對 20張）。
-// 只有標點的（.␣）、留注音的照規則；
+// 後段也組得成：2j04 的 斷 對 2萬）；或沒有字母、有數字又夾著標點鍵（205;␣ 的 205; 對 20張）。
+// 只有標點的（.␣）、留注音的、只有數字鍵接空白或照數字的（10␣ 是 班、2104，規格「數字」）照規則；
 // 英文字典的詞、alnum.tsv 照字面的英數詞，規則照字面的也照規則（sum3 不是 su與、win10␣ 不是 win班）。
 func (s *Session) mixedNeuralWanted(act mixedToneAction, raw, key string) bool {
-	if act.kind == mixedToneKeep {
-		return false
+	if act.kind == mixedToneKeep || digitKeys(raw) && (key == " " || digitsRun(raw) || s.afterLiteralNumber()) {
+		return false // 只有數字鍵的空白照畫面、4 個以上和接在字面數字後面的照數字（digitsSpace、digitsRun、digitToneNumber）
 	}
 	if act.kind == mixedToneLiteral && (s.mixedEnglishWord(raw) || english.Alnum(raw) == english.AlnumLiteral || s.literalToken(raw+key)) {
 		return false

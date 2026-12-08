@@ -93,7 +93,7 @@ func TestExplicitSymbolsStayInComposition(t *testing.T) {
 	if snap := key(s, proto.KeyEnter); snap.Commit != "$我" {
 		t.Fatalf("$ji3：%+v", snap)
 	}
-	// 緊接在符號後面的數字照數字留；隔了別的鍵就照常組字。
+	// 錢符號後面的數字照數字留；隔了別的鍵就照常組字。
 	for _, tc := range []struct{ keys, want string }{{"$20 ", "$20 "}, {"$2.5", "$2.5"}, {"ji3$ji3", "我$我"}} {
 		s := hoshiSymbolSession()
 		mixedType(s, tc.keys)
