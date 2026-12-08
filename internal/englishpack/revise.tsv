@@ -30,3 +30,9 @@ ios	add	作業系統
 kpi	add	縮寫
 ceo	add	縮寫
 ck	remove	esdb 收的縮寫，會把 ckg6 切成 ck時；規格要 c什（不相鄰的聲母切成英文）
+wwww	remove	0.2.17 詞頻包收的重複字母，會把 wwwwu/6 切成 wwww營；冗餘音要合併成一次
+wwwww	remove	0.2.17 詞頻包收的重複字母，會把 wwwwu/6 切成 wwww營；冗餘音要合併成一次
+wwwwww	remove	0.2.17 詞頻包收的重複字母，會把 wwwwu/6 切成 wwww營；冗餘音要合併成一次
+wwwwwww	remove	0.2.17 詞頻包收的重複字母，會把 wwwwu/6 切成 wwww營；冗餘音要合併成一次
+xxxx	remove	0.2.17 詞頻包收的重複字母，會把 wwwwu/6 切成 wwww營；冗餘音要合併成一次
+zzzz	remove	0.2.17 詞頻包收的重複字母，會把 wwwwu/6 切成 wwww營；冗餘音要合併成一次

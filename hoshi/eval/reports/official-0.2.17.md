@@ -1,7 +1,7 @@
-# 評測：官方 0.2.14
+# 評測：官方 0.2.17
 
-- 官方 0.2.14：引擎 dev，2026-11-24 01:29 跑，每句 3 次；資料 0.2.14-hoshi.0.1-883ffa43adb2（sha256 0ab52e5f6182）
-  - user：神經統計（無文字）：{Calls:28206 Scored:28206 Timeouts:0 Errors:0 Unavailable:0 TotalUS:234982595} 重啟 0 次
+- 官方 0.2.17：引擎 dev，2026-12-08 14:51 跑，每句 3 次；資料 eval-0.2.17（sha256 ca4b67c28479）
+  - user：神經統計（無文字）：{Calls:28383 Scored:28383 Timeouts:0 Errors:0 Unavailable:0 TotalUS:262356708} 重啟 0 次
   - fullwidth：神經統計（無文字）：{Calls:0 Scored:0 Timeouts:0 Errors:0 Unavailable:0 TotalUS:0} 重啟 0 次
 
 「正確」是打完（不送出）畫面上的文字跟 want 完全一樣；␣ 是半形空白。每鍵耗時是引擎處理那一鍵的時間（含神經選字），不含管道往返；每句跑好幾次時取每一鍵最快的一次。
@@ -10,31 +10,31 @@
 
 | 語料 | 句數 | 正確 | 正確率 | 統計選字 | 重跑不同 |
 |---|---:|---:|---:|---:|---:|
-| asus-mixed（華碩參考） | 255 | 87 | 34.1% | 0 | 0 |
-| asus-redundant（華碩參考） | 128 | 40 | 31.2% | 0 | 0 |
-| asus-typo（華碩參考） | 1033 | 200 | 19.4% | 0 | 0 |
+| asus-mixed（華碩參考） | 255 | 88 | 34.5% | 0 | 0 |
+| asus-redundant（華碩參考） | 128 | 41 | 32.0% | 0 | 0 |
+| asus-typo（華碩參考） | 1033 | 201 | 19.5% | 0 | 0 |
 | mixed-habit1 | 150 | 111 | 74.0% | 0 | 0 |
-| mixed-habit2 | 150 | 95 | 63.3% | 0 | 0 |
-| spec | 55 | 21 | 38.2% | 0 | 0 |
+| mixed-habit2 | 150 | 103 | 68.7% | 0 | 0 |
+| spec | 87 | 33 | 37.9% | 0 | 0 |
 | zh-habit1（要跟對照一樣） | 200 | 172 | 86.0% | 0 | 0 |
-| zh-habit2（要跟對照一樣） | 200 | 185 | 92.5% | 0 | 0 |
+| zh-habit2（要跟對照一樣） | 200 | 186 | 93.0% | 0 | 0 |
 | spec-fullwidth | 2 | 0 | 0.0% | 0 | 0 |
 
 ## 每鍵耗時（毫秒）
 
-| 語料 | 送進引擎的鍵 | p50 | p95 | p99 | 最大 |
-|---|---:|---:|---:|---:|---:|
-| asus-mixed | 1395 | 0.0 | 6.4 | 8.3 | 9.5 |
-| asus-redundant | 775 | 0.0 | 0.5 | 6.5 | 7.9 |
-| asus-typo | 4856 | 0.0 | 5.9 | 6.9 | 27.8 |
-| mixed-habit1 | 6853 | 0.0 | 13.1 | 19.4 | 60.6 |
-| mixed-habit2 | 6159 | 0.0 | 13.0 | 17.6 | 43.6 |
-| spec | 318 | 0.0 | 7.3 | 13.5 | 18.7 |
-| zh-habit1 | 11248 | 0.0 | 19.5 | 29.2 | 63.2 |
-| zh-habit2 | 8722 | 0.0 | 14.5 | 19.2 | 33.7 |
-| spec-fullwidth | 15 | 0.0 | 0.0 | 0.0 | 0.0 |
+| 語料 | 送進引擎的鍵 | p50 | p95 | p99 | 最大 | 超過 55 ms 的鍵 |
+|---|---:|---:|---:|---:|---:|---:|
+| asus-mixed | 1395 | 0.0 | 6.4 | 7.9 | 9.8 | 0 |
+| asus-redundant | 775 | 0.0 | 0.5 | 6.6 | 7.9 | 0 |
+| asus-typo | 4856 | 0.0 | 6.0 | 7.6 | 27.3 | 0 |
+| mixed-habit1 | 6853 | 0.0 | 14.2 | 21.2 | 64.5 | 1 |
+| mixed-habit2 | 6159 | 0.0 | 13.5 | 18.5 | 45.2 | 0 |
+| spec | 659 | 0.0 | 9.1 | 14.2 | 31.3 | 0 |
+| zh-habit1 | 11248 | 0.0 | 21.4 | 32.5 | 72.2 | 8 |
+| zh-habit2 | 8722 | 0.0 | 15.9 | 22.7 | 39.8 | 0 |
+| spec-fullwidth | 17 | 0.0 | 0.0 | 0.0 | 0.0 | 0 |
 
-<details><summary>asus-mixed：錯 168 句</summary>
+<details><summary>asus-mixed：錯 167 句</summary>
 
 | id | 按鍵 | 要 | 得到 | 備註 |
 |---|---|---|---|---|
@@ -113,12 +113,11 @@
 | mixed-088 | `3ek4` | ˇ各 | 3個 | b12␣alnum |
 | mixed-089 | `102u03` | 10點 | 102演 | b12␣alnum |
 | mixed-090 | `3dxu,4up4` | ˇ列印 | 3dx夜印 | b12␣alnum |
-| mixed-091 | `mp32;3` | 允擋 | 允檔 | b12␣alnum |
+| mixed-091 | `mp32;3` | 允擋 | 允黨 | b12␣alnum |
 | mixed-094 | `2u43au/6` | 第ˇ明 | 第3名 | b12␣alnum |
 | mixed-096 | `ji32wu0␣` | 我2天 | 我2wu0␣ | b12␣alnum |
 | mixed-097 | `ji3100m06` | 我100圓 | 我100元 | b12␣alnum |
 | mixed-098 | `usbvu04` | us現 | usbvu04 | b12␣alnum |
-| mixed-099 | `wifiau4a83` | wifi密碼 | wifiau4嗎 | b12␣alnum |
 | mixed-100 | `100␣m06` | 10安源 | 100␣元 | b12␣alnum |
 | mixed-102 | `5wu0␣` | 5天 | 5wu0␣ | b12␣alnum |
 | mixed-103 | `1wu0␣` | 1天 | 1wu0␣ | b12␣alnum |
@@ -131,7 +130,7 @@
 | mixed-120 | `Gk6ak7` | G額麼 | Gk6麼 | b12␣upper |
 | mixed-122 | `PDF2;3` | PDF擋 | PDF檔 | b12␣upper |
 | mixed-127 | `ji3.␣su3` | 我ㄡ你 | 我歐你 | b13␣sym |
-| mixed-128 | `ji3.su3` | 我.你 | 我扭 | b13␣sym |
+| mixed-128 | `ji3.su3` | 我.你 | 我紐 | b13␣sym |
 | mixed-135 | `ji3.␣` | 我ㄡ | 我歐 | b13␣sym |
 | mixed-142 | `ji3,4` | 我誒 | 我,4 | b13␣sym |
 | mixed-143 | `ji3.3` | 我嘔 | 我偶 | b13␣sym |
@@ -209,7 +208,7 @@
 
 </details>
 
-<details><summary>asus-redundant：錯 88 句</summary>
+<details><summary>asus-redundant：錯 87 句</summary>
 
 | id | 按鍵 | 要 | 得到 | 備註 |
 |---|---|---|---|---|
@@ -218,7 +217,7 @@
 | red-004 | `wuuuuuuuuuu////////6` | 停 | wuuuuuuuuuu////////6 |  |
 | red-005 | `wuu/6` | 停 | wu營 |  |
 | red-006 | `wu//6` | 停 | wu//6 |  |
-| red-007 | `wwwwu/6` | 停 | www停 |  |
+| red-007 | `wwwwu/6` | 停 | wwww營 |  |
 | red-008 | `wwwwuuuu////6` | 停 | wwwwuuuu////6 |  |
 | red-009 | `cjjjjo6` | 回 | cjjj為 |  |
 | red-010 | `cjoooo6` | 回 | cjoooo6 |  |
@@ -275,7 +274,6 @@
 | red-090 | `wuwu6` | 提 | wu提 |  |
 | red-091 | `cjcj6` | 湖 | cj和 |  |
 | red-092 | `gjgj4` | 數 | gj數 |  |
-| red-093 | `jojo4` | jojo4 | jo為 |  |
 | red-094 | `su3gkgk6` | 你gkg額 | 你gk什 |  |
 | red-095 | `gkgkgk6` | gkgkg額 | gkgk什 |  |
 | red-096 | `gkkk6` | 什 | gkkk6 |  |
@@ -304,7 +302,7 @@
 
 </details>
 
-<details><summary>asus-typo：錯 833 句</summary>
+<details><summary>asus-typo：錯 832 句</summary>
 
 | id | 按鍵 | 要 | 得到 | 備註 |
 |---|---|---|---|---|
@@ -496,10 +494,9 @@
 | typo-0246 | `qy94` | q在 | qy94 | init-1␣q␣y |
 | typo-0247 | `qh96` | q才 | qh96 | init-1␣q␣h |
 | typo-0248 | `qn04` | q散 | qn04 | init-1␣q␣n |
-| typo-0249 | `a1l4` | a爆 | a1澳 | init-1␣a␣1 |
+| typo-0249 | `a1l4` | a爆 | a報 | init-1␣a␣1 |
 | typo-0250 | `aq;6` | 旁 | a旁 | init-1␣a␣q |
 | typo-0251 | `az;6` | 房 | a房 | init-1␣a␣z |
-| typo-0252 | `a2l4` | a到 | a2奧 | init-1␣a␣2 |
 | typo-0253 | `aw;6` | 堂 | aw昂 | init-1␣a␣w |
 | typo-0254 | `as06` | as06 | a男 | init-1␣a␣s |
 | typo-0255 | `ax06` | 欄 | a藍 | init-1␣a␣x |
@@ -1190,7 +1187,7 @@
 
 </details>
 
-<details><summary>mixed-habit2：錯 55 句</summary>
+<details><summary>mixed-habit2：錯 47 句</summary>
 
 | id | 按鍵 | 要 | 得到 | 備註 |
 |---|---|---|---|---|
@@ -1207,11 +1204,10 @@
 | mx2-039 | `2/3ji320zp␣5j/␣␣ji3a83g;42l4` | 等我20分鐘␣我馬上到 | 等我20zp␣中␣我馬上到 |  |
 | mx2-041 | `5k45;␣jpgw94284xk7␣tj061j4g;4fm4` | 這張jpg太大了␣傳不上去 | 這張jpgw94284了␣船不上去 |  |
 | mx2-043 | `120hz2k7u/6aj4cj86fu3x96cl3gjp4` | 120hz的螢幕滑起來好順 | 120hz2k7螢幕滑起來好順 |  |
-| mx2-044 | `ji32k7ipadtj/␣1j4xk72u04␣g41j4g4vu04cj94xk7` | 我的ipad充不了電␣是不是線壞了 | 我的ipadtj/␣不了電␣是不是現壞了 |  |
+| mx2-044 | `ji32k7ipadtj/␣1j4xk72u04␣g41j4g4vu04cj94xk7` | 我的ipad充不了電␣是不是線壞了 | 我的ipad充不了電␣是不是現壞了 |  |
 | mx2-045 | `cl3x8␣byeau/6wu0␣ej/␣n␣ru04` | 好啦bye明天公司見 | 好啦bye明天公司建 |  |
-| mx2-048 | `rup␣wu0␣deploy2l45/4g4ru␣␣ru,6eji3tj␣1l␣xk7` | 今天deploy到正式機␣結果出包了 | 今天deploy2奧正式機␣結果出包了 |  |
 | mx2-049 | `ji3y94vu8␣qu6a93xk7u␣wul6usbvu04␣2/3xk7u␣ek7xu3194h962l4` | 我在蝦皮買了一條usb線␣等了一個禮拜才到 | 我在蝦皮買了一條usbvu04␣等了一個禮拜才到 |  |
-| mx2-052 | `su32k7gmailg4gp6ak7␣ji3ru4ul␣fu/3eo3su3` | 你的gmail是什麼␣我寄邀請給你 | 你的gmailg4什麼␣我既邀請給你 |  |
+| mx2-052 | `su32k7gmailg4gp6ak7␣ji3ru4ul␣fu/3eo3su3` | 你的gmail是什麼␣我寄邀請給你 | 你的gmail是什麼␣我既邀請給你 |  |
 | mx2-054 | `ji3ru8␣2k7j;3xj4g4500m2k7␣283u.6vu42.␣1j4cjo4lag` | 我家的網路是500m的␣打遊戲都不會lag | 我家的網路是500m2k7␣打遊戲都不會lag |  |
 | mx2-056 | `yl3g;482u032k7cjo4ji3u␣2u/4fu31j4x96` | 早上8點的會我一定起不來 | 早上82演的會我一定起不來 |  |
 | mx2-059 | `su3cpujp␣2j4w94el␣xk7␣ul41j4ul4fu/␣u␣vu84cjo␣tp6` | 你cpu溫度太高了␣要不要清一下灰塵 | 你cpujp␣度太高了␣要不要清一下灰塵 |  |
@@ -1219,20 +1215,16 @@
 | mx2-065 | `u/42u,653g/42gbdj/␣ru0␣␣gp6ak72.␣5j;␣1j4xk7` | 硬碟只剩2gb空間␣什麼都裝不了 | 硬碟只剩2gbdj/␣間␣什麼都裝不了 |  |
 | mx2-066 | `tj␣ap6ru42k6294tj/␣2u04fu4ep␣type-c2k7vu04` | 出門記得帶充電器跟type-c的線 | 出門記得帶充電器跟type-c2k7線 |  |
 | mx2-075 | `e/4vup␣j06win115␣c.4u␣56x06qu/6␣53cl3tj/6ej04` | 更新完win11之後一直藍屏␣只好重灌 | 更新完win115␣後一直藍瓶␣只好重灌 |  |
-| mx2-076 | `ji3y94uber␣eats2u03xk7u␣1o␣5p␣s93` | 我在uber␣eats點了一杯珍奶 | 我在uber␣eats2演了一杯珍奶 |  |
-| mx2-082 | `ji3rm,62k6excel1u3googleg4nj041ul3cl3m/4` | 我覺得excel比google試算表好用 | 我覺得excel1以google試算表好用 |  |
 | mx2-083 | `5k4h4dl3g4dl3xk798zp␣␣tl␣d9␣vup␣` | 這次考試考了98分␣超開心 | 這次考試考了98zp␣␣超開心 |  |
-| mx2-084 | `w8␣a93xk7tesla5␣c.4␣ao3wu0␣2.␣y94vm04ul4` | 他買了tesla之後␣每天都在炫耀 | 他買了tesla5␣後␣每天都在炫耀 |  |
 | mx2-086 | `rup␣wu0␣ru8␣10␣2l4102u03␣cl3xo4` | 今天加班到10點␣好累 | 今天加班到102演␣好累 |  |
 | mx2-087 | `vpnu␣562j04vu04␣ep␣1p3ao6104z83m032j0␣ej/␣yji4` | vpn一直斷線␣根本沒辦法遠端工作 | vpnu␣直斷線␣根本沒辦法遠端工作 |  |
 | mx2-091 | `5k45.␣ai4ul41j4ul4fm4dp32u/␣␣ji3yj␣u␣w96suvd9␣eji4fm4` | 這週末要不要去墾丁␣我租一台suv開過去 | 這週末要不要去墾丁␣我租一台suvd9␣過去 |  |
-| mx2-102 | `vul3c96ao3wu0␣d04youtubed042l41j4vu;3gjo4` | 小孩每天看youtube看到不想睡 | 小孩每天看youtubed04到不想睡 |  |
 | mx2-109 | `5k45␣g.3ru␣5␣m0665wdj94tj/␣␣104vul3g6ru.4tj/␣a03` | 這支手機支援65w快充␣半小時就充滿 | 這支手機支援65wdj94tj/␣␣半小時就充滿 |  |
 | mx2-110 | `5k41j42u04u/3g43d2k7␣ul4xu/4j94294u03ru/4` | 這部電影是3d的␣要另外戴眼鏡 | 這部電影是3d2k7␣要另外戴眼鏡 |  |
 | mx2-115 | `ji3y947-112/3su3␣su32l4xk7283eo3ji3` | 我在7-11等你␣你到了打給我 | 我在7-112/3你␣你到了打給我 |  |
 | mx2-118 | `5k4ek7cssy94safarig;4cjo4ql3103` | 這個css在safari上會跑版 | 這個cssy94safarig;4會跑版 |  |
 | mx2-120 | `su35␣2l4c++ep␣javas83ek71u3rul4s06a87` | 你知道c++跟java哪個比較難嗎 | 你知道c++ep␣java哪個比較難嗎 |  |
-| mx2-121 | `ji31l4au/6xk72ji␣u4␣aj41ul␣800zp␣u3g;4` | 我報名了多益␣目標800分以上 | 我報名了多益␣目標800zp␣以上 |  |
+| mx2-121 | `ji31l4au/6xk72ji␣u4␣aj41ul␣800zp␣u3g;4` | 我報名了多益␣目標800分以上 | 我報名了多億␣目標800zp␣以上 |  |
 | mx2-122 | `ji32k7iclouddj/␣ru0␣a03xk7␣5l4qu042.␣1o4zp41j4xk7` | 我的icloud空間滿了␣照片都備份不了 | 我的iclouddj/␣間滿了␣照片都備份不了 |  |
 | mx2-124 | `ji32/32/3ul4fm4fm06ru8␣s861l␣eji3␣ul41;␣su3294starbucksa87` | 我等等要去全家拿包裹␣要幫你帶starbucks嗎 | 我等等要去全家拿包裹␣要幫你帶starbucksa87 |  |
 | mx2-127 | `5k4ek7svgwj6g4z;4284u,31j4cjo4cj6` | 這個svg圖示放大也不會糊 | 這個svg圖是放大也不會胡 |  |
@@ -1240,31 +1232,29 @@
 | mx2-130 | `5k4h4tj␣t9␣y94zo␣ru␣g;4m/4kindled04j06u␣1p3gj␣` | 這次出差在飛機上用kindle看完一本書 | 這次出差在飛機上用kindled按完一本書 |  |
 | mx2-133 | `x/3fu4d9␣262j4e;␣cl3␣w94x/3cjo4e03al4` | 冷氣開26度剛好␣太冷會感冒 | 冷氣開262物剛好␣太冷會感冒 |  |
 | mx2-134 | `ji31835ji␣1j4cj04t/68k2k7z/␣ru/35l4` | 我把桌布換成8k的風景照 | 我把桌布換成8k2k7風景照 |  |
-| mx2-135 | `ji3tj062k7pptxsu3u.3g.␣2l4a87␣ji3e93xk72u45u,4` | 我傳的pptx你有收到嗎␣我改了第5頁 | 我船的pptx你有收到嗎␣我改了第5頁 |  |
 | mx2-137 | `xl3103gji␣su062u3wul6vup␣5%-6u3␣cl3g␣j;4` | 老闆說年底調薪5%而已␣好失望 | 老闆說年底調薪5%-6以␣好失望 |  |
 | mx2-138 | `ji3ap762u03104y94ru,6mp4504tj␣d.3ru04` | 我們6點半在捷運站出口見 | 我們6點半在捷運站出口健 |  |
 | mx2-139 | `s84ek7wl4ru04g/␣ru62l4v2.15␣c.4ru.45/4t;6xk7` | 那個套件升級到v2.1之後就正常了 | 那個套件升級到v2.15␣後就正常了 |  |
 | mx2-142 | `ji3vu;3a93dysonvu␣tp6fu4␣dk3g4ul42j042ji␣` | 我想買dyson吸塵器␣可是要2萬多 | 我想買dysonvu␣陳氣␣可是要斷多 |  |
 | mx2-143 | `rup␣wu0␣2k71l4el4m/4xk7205;␣w.6u/3qu04␣ru;32l4d.3e0␣gk6yl4` | 今天的報告用了20張投影片␣講到口乾舌燥 | 今天的報告用了205;␣投影片␣講到口乾舌燥 |  |
 | mx2-145 | `vu04g;4dk4t/628385k6␣vu04y9453ul41999` | 線上課程打8折␣現在只要1999 | 線上課程打85哦␣現在只要1999 |  |
-| mx2-146 | `5k4183ru␣vu,4ru04q06g4fu/␣5.62k7␣283code2k7g6c.4tl␣tl3` | 這把機械鍵盤是青軸的␣打code的時候超吵 | 這把機械鍵盤是輕軸的␣打code的時候超吵 |  |
-| mx2-148 | `e;␣e;␣wifi2j042ul4␣ji3m/4g.3ru␣bk42u03t/␣u␣vu84` | 剛剛wifi斷掉␣我用手機熱點撐一下 | 剛剛wifi2j042ul4␣我用手機熱點撐一下 |  |
 
 </details>
 
-<details><summary>spec：錯 34 句</summary>
+<details><summary>spec：錯 54 句</summary>
 
 | id | 按鍵 | 要 | 得到 | 備註 |
 |---|---|---|---|---|
 | mix-03 | `3nm54t/6` | 3nm製程 | 3nm54成 | P7；官方␣3nm54成 |
 | mix-04 | `4ku/6aj4` | 4k螢幕 | 4ku/6木 | P7；官方␣4ku/6木 |
-| mix-05 | `ji3vu84y94xk7mp3ek6g4` | 我下載了mp3格式 | 我下在了隕格式 | P7；官方␣我下在了隕格式 |
+| mix-05 | `ji3vu84y94xk7mp3ek6g4` | 我下載了mp3格式 | 我嚇在了允格式 | P7；官方␣我下在了隕格式 |
 | mix-06 | `m4nj0453e.4i31u3rul4ejo4` | 預算只夠i3比較貴 | 預算只夠嚄比較貴 | P7；官方␣預算只夠嚄比較貴 |
-| mix-11 | `npm␣` | npm | ㄙㄩㄣ | P5；官方␣ㄙㄩㄣ |
-| mix-12 | `cpu␣` | cpu | ㄏㄧㄣ | P5；官方␣ㄏㄧㄣ |
+| mix-11 | `npm␣` | npm␣ | ㄙㄩㄣ | P5；官方␣ㄙㄩㄣ（規格寫「npm」，後面的空白照打） |
+| mix-12 | `cpu␣` | cpu␣ | ㄏㄧㄣ | P5；官方␣ㄏㄧㄣ（規格寫「cpu」，後面的空白照打） |
 | mix-13 | `nm{Enter}` | nm | ㄙㄩ | P5；官方送出␣ㄙㄩ |
 | mix-15 | `e(` | e( | ㄍ( | P5；官方␣ㄍ（ |
 | mix-16 | `e{KP2}e` | e2e | ㄍ2e | P5；官方␣ㄍ2e |
+| mix-17 | `go␣up␣and␣down` | go␣up␣and␣down | go␣因and␣down | P7：看後面打的英文換回英數，up␣␣用掉的空白要還回來（華碩打到␣an␣換回␣up）；官方␣go␣音and␣down |
 | red-01 | `wuuuu/6` | 停 | wuuu營 | P6；官方␣wuuu營 |
 | red-02 | `wu//6` | 停 | wu//6 | P6 |
 | red-03 | `wuwu/6` | 停 | wu停 | P6 |
@@ -1272,7 +1262,6 @@
 | red-05 | `ji3wuuuu/6su3` | 我停你 | 我wuuu贏你 | P6 |
 | red-06 | `hellowu//6` | hello停 | hellowu//6 | P6 |
 | red-07 | `wu//␣` | 聽 | wu//␣ | P6：結尾是空白也合併 |
-| red-08 | `ssl␣` | 孬 | ssl␣ | P6：英文字典沒收的會變字 |
 | red-09 | `ru8884` | 架 | ru8884 | P6：有介音時數字鍵＋聲調␣4␣個以內合併 |
 | red-11 | `gkgk6` | 什 | gk什 | P6；華碩␣gkg額，不照抄 |
 | typo-01 | `hkg6` | 什 | hkg6 | P6：相鄰的聲母丟掉 |
@@ -1286,10 +1275,30 @@
 | typo-10 | `1qu0␣` | 1篇 | 1qu0␣ | P6：數字一律留數字 |
 | typo-14 | `5jiy6` | 昨 | 5jiy6 | P6 |
 | typo-15 | `gjn␣` | 蘇 | gjn␣ | P6 |
+| tab-02 | `png{Tab}␣` | 身 | pg␣ | P6：Tab␣換成修正讀音␣ㄕㄣ |
+| tab-03 | `ssl{Tab}␣` | 孬 | SSH␣ | P6：Tab␣換成合併冗餘音的␣ㄋㄠ |
+| tab-05 | `20{Tab}␣` | 20␣ | 單 | P6：Tab␣換成原按鍵，空白就是空白 |
+| tab-06 | `gjn{Enter}` | ㄙㄨ | gjn | P6：組字區顯示空白的結果␣ㄙㄨ，Enter␣照畫面送出 |
+| tab-09 | `cpu{Enter}` | cpu | ㄏㄧㄣ | P6：怎麼補都組不成音節的照英文顯示；官方␣ㄏㄧㄣ |
+| tab-10 | `gjn{Tab}␣` | 蘇 | gun␣ | P7.5：有把握、沒有小視窗時␣Tab␣不動 |
+| tab-11 | `20{Enter}` | ㄉㄢ | 20 | P7.5：數字的讀音␣Enter␣也照畫面送出 |
+| tab-13 | `up{Right}␣` | up␣ | 因 | P7.5：→␣選原按鍵，選了就定 |
+| tab-15 | `GT1030{Enter}` | GT版ㄢ | GT1030 | P7.5：Enter␣照畫面；官方␣GT1030（#241） |
 | sym-05 | `{Ctrl+[}` | 【 |  | P4；官方沒反應 |
 | sym-06 | `{Ctrl+]}` | 】 |  | P4；官方沒反應 |
 | sym-07 | `{Ctrl+[}{Down}2` | 「 | 2 | P4：照畫面順序選 |
 | sym-10 | `ji3$wu0␣` | 我$天 | 我$wu0␣ | P4；官方␣我$wu0␣ |
+| dn-01 | `dk3g4ul42j042ji␣` | 可是要2萬多 | 可是要斷多 | P8：數字接注音字母交給神經；官方␣可是要斷多 |
+| dn-02 | `g4562u4ao3m06` | 市值2億美元 | 市值第美元 | P8；官方␣市值第美元 |
+| dn-03 | `ji3ap72jo4284bp6` | 我們2位大人 | 我們對大人 | P8；官方␣我們對大人 |
+| dn-04 | `dk3g4ul42j042ji␣{Left}{Left}{Down}{Enter}` | 可是要2萬多 | 可是要段多 | P8：↓␣第一個是畫面上的字，直接␣Enter␣不變；官方第一個是統計首選 |
+| dn-06 | `284e945j04dj94fu06{Left}{Left}{Left}{Down}{Down}{Enter}` | 大概5萬塊錢 | 大概轉快錢 | P8：↓␣第二個是切法，選了其餘照常神經；官方␣大概賺快錢、↓␣沒有␣5萬 |
+| dn-08 | `ji3aq8␣{Down}{Down}{Enter}` | 我aq8␣ | 我a啪 | P8：判成中文␣↓␣第二個是原按鍵；官方在第␣2␣頁 |
+| dn-09 | `ji3ssl␣{Down}{pick:孬}` | 我孬 | 我ssl␣ | P8：判成英文␣↓␣列規則組得出的中文；官方␣↓␣只有␣s |
+| re-01 | `g4562u4ao3m06{Left}{Left}{Backspace}u4` | 市值2億美元 | 市值億美元 | P8：刪掉億再打，沒結算的␣2␣跟␣u4␣接成同一串重判，參考游標後的␣美元；官方␣市值億美元 |
+| re-02 | `g4562u4ao3m06{Left}{Left}{Left}u4` | 市值2億億美元 | 市值異地美元 | P8：游標在␣2␣和億中間打的不接；官方␣市值異地美元 |
+| re-04 | `dk3g4ul42j042ji␣{Left}{Backspace}j04` | 可是要2萬多 | 可是要萬多 | P8：句中重打參考游標後的␣多，同一次打完；官方␣可是要斷多 |
+| dn-11 | `ji3ul42j04{Ctrl+,}1j4g43j04` | 我要2萬，不是3萬 | 我要斷，不是3萬 | P8：標點那格不算多一格，打到␣3萬␣才帶著標點回頭比（防止回頭比在標點停掉）；官方␣我要斷，不是3萬 |
 
 </details>
 
@@ -1328,14 +1337,14 @@
 
 </details>
 
-<details><summary>zh-habit2：錯 15 句</summary>
+<details><summary>zh-habit2：錯 14 句</summary>
 
 | id | 按鍵 | 要 | 得到 | 備註 |
 |---|---|---|---|---|
 | zh2-022 | `g;4h42k7fu06vu0␣c96su3␣g/4vu842k7m,42u3eo3` | 上次的錢先還你␣剩下的月底給 | 上次的前先還你␣剩下的月底給 |  |
+| zh2-050 | `yjo4rup4ul␣nj0␣1o4wj/4␣dk3s/6ul4fm4wjo␣s86u␣vu84` | 最近腰痠背痛␣可能要去推拿一下 | 最近腰酸背痛␣可能要去推拿一下 |  |
 | zh2-083 | `ru,3ru,3g/␣xk7␣g4ek7sm3g/␣␣cl3dk394` | 姊姊生了␣是個女生␣好可愛 | 姐姐生了␣是個女生␣好可愛 |  |
 | zh2-089 | `t/6g4u.4tj␣hji4xk7␣5l3xk7u␣5/3wu0␣5l31j42l4m06up␣` | 程式又出錯了␣找了一整天找不到原因 | 城市又出錯了␣找了一整天找不到原因 |  |
-| zh2-101 | `ru.4ru.4ru8␣y94w965j/␣␣eji4su062.␣cjo4fm4s841u0␣` | 舅舅家在台中␣過年都會去那邊 | 救救家在台中␣過年都會去那邊 |  |
 | zh2-106 | `gj4vm,6u.4dl31j4ru6ek6␣cjo6ru8␣ul41o4su04xk7` | 數學又考不及格␣回家要被念了 | 數學又考不及格␣回家要被唸了 |  |
 | zh2-107 | `su065j/␣dj94z8␣xk7␣vu␣j;4rup␣su062ji␣u␣2u03` | 年終快發了␣希望今年多一點 | 年中快發了␣希望今年多一點 |  |
 | zh2-128 | `vu/6t/6ji3q96cl3xk7␣su3d04u␣vu84u.3ao6u.3ul4e93` | 行程我排好了␣你看一下有沒有要改 | 形成我排好了␣你看一下有沒有要改 |  |
@@ -1345,7 +1354,6 @@
 | zh2-163 | `u,4ru␣1l41ul3yji4cl3xk7a87␣ru/␣xu3y94jp4` | 業績報表做好了嗎␣經理在問 | 業績爆表做好了嗎␣經理再問 |  |
 | zh2-169 | `ql3j06a83x8␣nj/␣␣rul3nj0␣2l4y.31j42j/4` | 跑完馬拉松␣腳痠到走不動 | 跑完馬拉松␣腳酸到走不動 |  |
 | zh2-190 | `5k4xu3u.3bp6yji4a87␣ji3dk3u3yji45k41u0␣a87` | 這裡有人坐嗎␣我可以坐這邊嗎 | 這裡有人做嗎␣我可以做這邊嗎 |  |
-| zh2-197 | `u␣g/␣rul4ji3gl3t␣vu062k7␣dk3g4cl3s06` | 醫生叫我少吃鹹的␣可是好難 | 一聲叫我少吃鹹的␣可是好難 |  |
 | zh2-200 | `vu0␣wu06gp␣fu/31ul3␣y94fm4-4cl4ejo4w96q962jo4` | 先填申請表␣再去二號櫃台排隊 | 先填申請表␣再去二號櫃檯排隊 |  |
 
 </details>
@@ -1354,7 +1362,7 @@
 
 | id | 按鍵 | 要 | 得到 | 備註 |
 |---|---|---|---|---|
-| fw-01 | `{ShiftSpace}hello␣` | ｈｅｌｌｏ　 | ␣hello␣ | P4 |
-| fw-02 | `{ShiftSpace}gmail.com` | ｇｍａｉｌ．ｃｏｍ | ␣gmail.com | P4 |
+| fw-01 | `{ShiftSpace}hello␣` | ｈｅｌｌｏ　 | hello␣ | P4 |
+| fw-02 | `{ShiftSpace}gmail.com` | ｇｍａｉｌ．ｃｏｍ | gmail.com | P4 |
 
 </details>

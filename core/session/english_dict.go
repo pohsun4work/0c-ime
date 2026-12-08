@@ -15,7 +15,7 @@ func (s *Session) englishDict() *english.Dictionary {
 // 詞頻字典裡 ESDB size 50 的詞是 39 分（englishpack 的 esdbRankedWeight），39 涵蓋同一批詞再加上語料裡的
 // 896 個詞（#358），學習不因換字典變鬆。
 func englishCommonPrior(d *english.Dictionary) float64 {
-	if d.Ranked() {
+	if d.PriorsRanked() {
 		return 39
 	}
 	return 50

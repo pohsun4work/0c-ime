@@ -4,8 +4,8 @@
 
 - 工具：`hoshi/cmd/hoshi-eval`（`keys` 文字轉按鍵、`run` 重播、`report` 報告）
 - 語料：`corpus/*.tsv`
-- 設定：`profiles/*.json`（語料檔頭的 `# profile:` 選用哪一份）
-- 基準報告：`reports/official-0.2.14.md`（官方 0.2.14 單獨跑的報告：`report -new official.json -out …`，不帶 `-base`）
+- 設定：`profiles/*.json`（語料檔頭的 `# profile:` 選用哪一份）；官方引擎讀不懂 fork 的設定鍵，改用 `profiles-official/`（官方鍵名：混打開、空白選字、所有符號鍵半形）
+- 基準報告：`reports/official-0.2.17.md`（官方 0.2.17 單獨跑的報告：`report -new official.json -out …`，不帶 `-base`）
 
 ## 怎麼跑
 
@@ -13,13 +13,15 @@
 go build -o build/hoshi-eval/hoshi-eval.exe ./hoshi/cmd/hoshi-eval
 
 # 資料與神經模型用已安裝的版本（官方或 fork 都可以，字典要跟官方 tag 同一份；data 旁邊要有配對的 neural\）
+# 官方換了字典、本機還裝著舊版時：字典取官方原始碼 tarball 的字典（scripts/source_release.py 的 extract_dictionary），
+# neural\ 複製已安裝的那份，select、punct 的 manifest.json 與 vocab.json 換成官方模型 tarball 的（權重沒變時只換配對）
 $v = "$env:LOCALAPPDATA\Zuin\versions\<已安裝的版本目錄>"
 
-# 官方引擎：已安裝版本目錄裡的 0c-server.exe；那個目錄被更新清掉時從官方 tag 建置
-git worktree add --detach build/eval-upstream v0.2.14
-go -C build/eval-upstream build -o ../hoshi-eval/0c-server-v0.2.14.exe ./cmd/0c-server
+# 官方引擎：從官方 tag 建置
+git worktree add --detach build/eval-upstream v0.2.17
+go -C build/eval-upstream build -o ../hoshi-eval/0c-server-v0.2.17.exe ./cmd/0c-server
 git worktree remove build/eval-upstream
-build\hoshi-eval\hoshi-eval.exe run -server build\hoshi-eval\0c-server-v0.2.14.exe -data "$v\data" -label "官方 0.2.14" -out build\hoshi-eval\official.json (Get-ChildItem hoshi\eval\corpus\*.tsv)
+build\hoshi-eval\hoshi-eval.exe run -profiles hoshi\eval\profiles-official -server build\hoshi-eval\0c-server-v0.2.17.exe -data "$v\data" -label "官方 0.2.17" -out build\hoshi-eval\official.json (Get-ChildItem hoshi\eval\corpus\*.tsv)
 
 # fork：這個 checkout 建置的引擎
 go build -o build/hoshi-eval/0c-server.exe ./cmd/0c-server
@@ -43,7 +45,7 @@ build\hoshi-eval\hoshi-eval.exe report -new build\hoshi-eval\fork.json -base bui
 
 | 檔案 | 句數 | 內容 | 怎麼算對 |
 |---|---:|---|---|
-| `spec.tsv` | 87 | 規格裡寫得成按鍵的例子，備註寫官方的行為與對應的 Phase | 跟 want 一樣 |
+| `spec.tsv` | 90 | 規格裡寫得成按鍵的例子，備註寫官方的行為與對應的 Phase | 跟 want 一樣 |
 | `spec-fullwidth.tsv` | 2 | 全形時混打（設定 `fullwidth`） | 跟 want 一樣 |
 | `zh-habit1.tsv` | 200 | 純中文，全形標點（習慣一） | **跟前一版逐字一樣**（`# match: baseline`）；P8 起 Ctrl＋標點也照神經選字，跟官方不同（官方按 Ctrl＋標點會退回統計選字） |
 | `zh-habit2.tsv` | 200 | 純中文，不打標點、用空白斷句（習慣二） | **跟官方逐字一樣** |
