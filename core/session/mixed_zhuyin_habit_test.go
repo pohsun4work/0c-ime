@@ -162,7 +162,7 @@ func TestZhuyinHabitNarrowScope(t *testing.T) {
 	if got := typedText(m, "ji32 wu0 "); got != "我ㄉ天" {
 		t.Fatalf("選過後整句：%q", got)
 	}
-	if snap := key(zhuyinHabitSession(m), "2"); snap.Text() != "2" {
+	if snap := key(zhuyinHabitSession(m), "2"); snap.Text() != "ㄉ" {
 		t.Fatalf("句首的 2：%q", snap.Text())
 	}
 	base := zhuyinHabitModel()
@@ -199,7 +199,7 @@ func TestZhuyinHabitPendingPick(t *testing.T) {
 	s := zhuyinHabitSession(m)
 	typeRaw(s, "ji32")
 	key(s, proto.KeyDown)
-	s.Handle(proto.Request{Type: proto.Select, Index: 1})
+	pickText(t, s, "ㄉ")
 	if snap := key(s, " "); snap.Text() != "我ㄉ" {
 		t.Fatalf("2↓ㄉ␣：%q", snap.Text())
 	}
@@ -212,7 +212,7 @@ func TestZhuyinHabitPendingPick(t *testing.T) {
 	s = zhuyinHabitSession(m)
 	typeRaw(s, "ji32")
 	key(s, proto.KeyDown)
-	s.Handle(proto.Request{Type: proto.Select, Index: 1})
+	pickText(t, s, "ㄉ")
 	if snap := typeRaw(s, "wu0 "); snap.Text() != "我ㄉ天" {
 		t.Fatalf("2↓ㄉ wu0：%q", snap.Text())
 	}
@@ -340,7 +340,7 @@ func TestZhuyinHabitBackOut(t *testing.T) {
 	s = zhuyinHabitSession(m)
 	typeRaw(s, "ji32")
 	key(s, proto.KeyDown)
-	s.Handle(proto.Request{Type: proto.Select, Index: 0})
+	pickText(t, s, "2")
 	if snap := key(s, " "); snap.Text() != "我2 " {
 		t.Fatalf("↓ 選 2 再空白：%q", snap.Text())
 	}

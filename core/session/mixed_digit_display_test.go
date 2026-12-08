@@ -8,11 +8,11 @@ import (
 	"github.com/0c-biggo/0c-ime/core/zhuyin"
 )
 
-// #162：中英混打時按空白會組成中文的數字、標點鍵直接顯示讀音（20 → ㄉㄢ），Enter 照畫面送出；要數字按 ↓ 選原按鍵。
+// 規格「數字」：上排數字照順序組得成音節的顯示注音（2 → ㄉ、20 → ㄉㄢ），Enter 照畫面送出；要數字按 → 或 ↓ 選原按鍵。
 // 拼不成音節、數字寫法、已經是中文的組字照字面。
 func TestMixedDigitsShowReading(t *testing.T) {
 	for _, tc := range []struct{ keys, show string }{
-		{"2", "2"}, // ㄉ 自己沒有字：空白是「2 」
+		{"2", "ㄉ"}, // ㄉ 自己沒有字：顯示注音，空白是「2 」
 		{"20", "ㄉㄢ"},
 		{"18", "ㄅㄚ"},
 		{"10", "ㄅㄢ"},
@@ -47,8 +47,8 @@ func TestMixedDigitsShowReading(t *testing.T) {
 	}
 }
 
-// 顯示與按空白的結果一致：數字鍵顯示成讀音時空白出中文，照字面時空白不增加中文字。
-func TestMixedDigitsShowMatchesSpace(t *testing.T) {
+// 空白照畫面：數字鍵顯示成讀音時空白出中文、一聲沒有字的出原按鍵（2 的 ㄉ 是「2 」），不留注音；照字面時空白不增加中文字。
+func TestMixedDigitsSpaceFollowsShown(t *testing.T) {
 	for _, keys := range []string{
 		"2", "20", "18", "10", "5", "8", "9", "0", "1", "202", "2026", "100", "12", "15", "05", "81", "318", "3.18",
 		"ji320", "ji3 20", "hello 20", "15 20", "20 18", "6 18", "2;", "1;", "5/", "2.", "5.", "1.", "10.", "ji3,2.",
@@ -58,7 +58,7 @@ func TestMixedDigitsShowMatchesSpace(t *testing.T) {
 		before := mixedType(s, keys)
 		after := key(s, " ")
 		chinese := hanCount(after.Text()) > hanCount(before.Text())
-		if shown := hasZhuyin(before.Text()); shown != chinese {
+		if shown := hasZhuyin(before.Text()); !shown && chinese || hasZhuyin(after.Text()) {
 			t.Errorf("%q 顯示 %q，空白後 %q", keys, before.Text(), after.Text())
 		}
 	}
@@ -104,9 +104,9 @@ func TestMixedDigitsChosenKeysStay(t *testing.T) {
 	}
 }
 
-// 單一個數字鍵（5 的 ㄓ）多半是正要打中文的第一鍵：不跳小視窗、Tab 不動，要數字按 ↓。兩鍵以上沒把握時照跳（10 的〔10〕）。
-func TestMixedSingleDigitNoPopup(t *testing.T) {
-	for _, tc := range []struct{ keys, shown, popup string }{{"5", "ㄓ", ""}, {"10", "ㄅㄢ", "10"}} {
+// 數字顯示成注音時不跳小視窗、Tab 不動（規格「小視窗」：10 可能是 班、半、辦），要數字按 → 或 ↓。
+func TestMixedDigitsNoPopup(t *testing.T) {
+	for _, tc := range []struct{ keys, shown, popup string }{{"5", "ㄓ", ""}, {"10", "ㄅㄢ", ""}} {
 		s := deferredNumberSession()
 		if snap := mixedType(s, tc.keys); snap.Text() != tc.shown || snap.Suggestion != tc.popup {
 			t.Errorf("%q 顯示 %q 小視窗 %q，要 %q〔%q〕", tc.keys, snap.Text(), snap.Suggestion, tc.shown, tc.popup)
@@ -125,4 +125,32 @@ func hanCount(text string) int {
 		}
 	}
 	return n
+}
+
+// 規格「數字」：整串上排數字鍵 4 個以上照數字；第一個字打了聲調的，沒有前文時組不成詞照數字，接著打的鍵讓最後的數字組字時放回來；
+// 錢符號後面照數字、其他符號後面照注音；退格照畫面刪一個注音。
+func TestMixedDigitRules(t *testing.T) {
+	for _, tc := range []struct{ keys, show string }{
+		{"2104", "2104"},
+		{"2040", "2040"}, // 204 但 後面接 0：沒有前文、但ㄢ 組不成詞照數字
+		{"20400", "20400"},
+		{"2042u03", "但點"}, // 2 跟 u03 組成 點：不是整串數字鍵
+		{"ji3(10", "我(ㄅㄢ"},
+		{"ji3(10 ", "我(班"},
+		{"$20", "$20"},
+		{"20\b", "ㄉ"},
+	} {
+		s := deferredNumberSession()
+		var snap proto.Snapshot
+		for _, k := range tc.keys {
+			if k == '\b' {
+				snap = key(s, proto.KeyBackspace)
+				continue
+			}
+			snap = key(s, string(k))
+		}
+		if snap.Text() != tc.show {
+			t.Errorf("%q 顯示 %q，要 %q", tc.keys, snap.Text(), tc.show)
+		}
+	}
 }

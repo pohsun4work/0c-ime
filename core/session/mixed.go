@@ -62,6 +62,12 @@ func (s *Session) mixedTextFor(follow bool) string {
 	if s.englishWord {
 		return p.raw
 	}
+	if s.digitsPending() {
+		if c, shown := s.digitsShown(); shown {
+			return c.String()
+		}
+		return p.raw
+	}
 	// 接空白會經過冗餘音、打錯鍵修正組成中文的（gjn、5wu0），或按 Tab 換成修正讀音的（png）：直接顯示修正後的注音
 	// （ㄙㄨ、5ㄊㄧㄢ、ㄕㄣ），組字區是什麼按空白就出什麼。
 	if follow || p.choice != 0 {
@@ -74,8 +80,8 @@ func (s *Session) mixedTextFor(follow bool) string {
 	if p.choice == 0 && (s.vocabEnglish(p.raw) || follow && s.spaceNeuralLiteral()) {
 		return p.raw
 	}
-	// 沒有字母（只有數字與標點鍵，也是 ㄅㄉㄓㄚㄞㄢ、ㄝㄡㄥㄤㄦ）時照字面：空白會組成中文的由 spaceShown 顯示讀音（20 的 ㄉㄢ），
-	// 組不成的「2 」不是「ㄉ」、10:30 不變成「ㄅㄢ：3安」。接聲調仍組成中文（.3 → 偶、184 → 爸），↓ 也仍可選注音解釋。
+	// 數字鍵夾著標點鍵（2. 5/ 205;）照字面：空白會組成中文的由 spaceShown 顯示讀音（2. 的 ㄉㄡ），10:30 不變成「ㄅㄢ：3安」。
+	// 接聲調仍組成中文（.3 → 偶），↓ 也仍可選注音解釋。
 	if p.choice == 0 && !strings.ContainsFunc(p.raw, unicode.IsLetter) {
 		return p.raw
 	}
@@ -799,6 +805,14 @@ func (s *Session) decideMixedTone(raw, key string, sym rune) mixedToneAction {
 	// not a phonetic key and stays English. Literal selection above opts out.
 	if key == " " && mixedLetterWord(raw) && s.mixed.choice != 2 && s.mixedEnglishWord(raw) {
 		return literal
+	}
+	if s.mixed.choice == 0 && digitKeys(raw) {
+		if key == " " {
+			return s.digitsSpace() // 空白照畫面
+		}
+		if digitsRun(raw) {
+			return literal // 整串上排數字鍵 4 個以上照數字（2104）
+		}
 	}
 	if key == " " && s.mixed.choice != 2 {
 		if at, done, ok := s.mixedPunctSplit(raw, sym); ok {
@@ -1648,7 +1662,7 @@ func (s *Session) mixedPunctSplit(raw string, tone rune) (int, zhuyin.Syllable, 
 	return 0, "", false
 }
 
-// mixedSpaceNumber：只有數字與標點的待定按鍵接空白時是數字。前一個字是中文才當一聲（「我們」後打 10 空白 → 班）；在開頭，
+// mixedSpaceNumber：數字夾著標點鍵的待定按鍵（只有數字鍵的照畫面，見 digitsSpace）接空白時是數字。前一個字是中文才當一聲；在開頭，
 // 或接在空白、英文、數字後面是數字（「iPhone 15」「2026 」），與畫面照字面顯示一致（#78 後續）。
 // 要中文可按 ↓ 選注音解釋。只用數字鍵就拼得成一聲字的按鍵（20 單、18 八、5 之）不論位置都出中文（digitWord，#162），
 // 句首或空白、全形標點後單獨的 . ㄡ、, ㄝ 也是（punctKeyWord，#187：. 歐），要數字或標點按 ↓ 選原按鍵。
@@ -1732,9 +1746,8 @@ func (s *Session) numberAfterLiteral(raw, key string) bool {
 // （846,000 的 6），後面緊接著一個數字標點再打數字時（03:00、04:10、53,082、846,000、04-06），是時間或數字寫法：
 // 把那個字改回原按鍵，後面的按鍵照數字寫法接上。比照 #69 的 i 回頭改成英文。
 // 沒有選過字（鎖定）才改；標點鍵和這個聲調鍵組得成有字的音節時是中文（294-3 戴爾、284-6 大而），也不改。
-// 不是數字的（「只：」「案」後面接中文）照舊。那個字緊接在中文後面時（#201）只在它自己緊接著半形 . , /
-// 再打數字時改回（我53,082、毛利率54.88、莫忘04/09）：冒號是「答案：1」，- 是負數（三大-800、跌至-13），
-// 中間隔著照字面送出的數字是那個字本身加上數字（高達3.2、降至6,762），都照舊。
+// 不是數字的（「只：」「案」後面接中文）照舊。那個字緊接在中文後面時（#201）也一樣改回（我53,082、莫忘04/09、我04:10，
+// 規格「數字」的數字寫法）；中間隔著照字面送出的數字是那個字本身加上數字（高達3.2、降至6,762），照舊。
 func (s *Session) reviseDigitWord(k string) {
 	if len(k) != 1 || k[0] < '0' || k[0] > '9' || s.mixed.choice != 0 || s.mixed.accepted != "" {
 		return
@@ -1765,7 +1778,7 @@ func (s *Session) reviseDigitWord(k string) {
 	}
 	keys := s.mixedKeys[at]
 	afterChinese := at > 0 && !s.literals[at-1]
-	if at < 0 || s.literals[at] || afterChinese && (colon || raw == "-" || at < end-1) || len(keys) < 2 ||
+	if at < 0 || s.literals[at] || afterChinese && at < end-1 || len(keys) < 2 ||
 		strings.Trim(keys, "0123456789") != "" || !strings.ContainsAny(keys[len(keys)-1:], "3467") {
 		return
 	}
@@ -2002,7 +2015,9 @@ func (s *Session) mixedKey(k string) bool {
 			}
 		}
 	}
+	s.restoreDigitRun(k)
 	s.reviseDigitWord(k)
+	s.reviseDigitRun(k)
 	s.reviseTokenDigits(k)
 	if s.mixed.raw != "" && s.finishMixedTone(k) {
 		return true
@@ -2038,8 +2053,15 @@ func (s *Session) mixedKey(k string) bool {
 		s.insertPunctKey(k)
 		return true
 	}
-	if s.mixed.raw == "" && (s.explicitSymbol(k) || s.digitAfterExplicitSymbol(k)) {
-		s.insertLiteral(k) // 明確打的符號不參與組字，後面的按鍵另起一串（我$天）；緊接的數字照數字留（$20）。見 hoshi_symbols.go
+	if s.mixed.raw == "" && s.explicitSymbol(k) {
+		s.insertLiteral(k) // 明確打的符號不參與組字，後面的按鍵另起一串（我$天）。見 hoshi_symbols.go
+		return true
+	}
+	if s.mixed.raw == "" && s.digitAfterMoney(k) {
+		if s.fullWidth {
+			k = s.fullWidthText(k)
+		}
+		s.insertLiteral(k) // 錢符號後的數字照數字留（$20）
 		return true
 	}
 	if s.mixed.choice == 3 {

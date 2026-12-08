@@ -43,12 +43,12 @@ func TestMixedDisplayIsSpaceResult(t *testing.T) {
 	}
 }
 
-// Tab 換成小視窗的那一個：數字換成原按鍵（之後的空白就是空白），字典收的縮寫換成修正讀音；沒有小視窗時 Tab 不動。
-// 照空白的決定顯示的，決定有把握時不跳（gjn 不必問神經）；要問神經卻問不到的（20，這裡沒有神經）算沒把握。
+// Tab 換成小視窗的那一個：字典收的縮寫換成修正讀音；沒有小視窗時 Tab 不動（數字顯示成注音時不跳，規格「小視窗」）。
+// 照空白的決定顯示的，決定有把握時不跳（gjn 不必問神經）。
 // 照順序組的注音不是英文詞時沒有另一個（wu0）。
 func TestMixedTabSwapsToTheOther(t *testing.T) {
 	for _, tc := range []struct{ keys, popup, tab, space string }{
-		{"gjn", "", "ㄙㄨ", "蘇"}, {"20", "20", "20", "20 "}, {"png", "ㄕㄣ", "ㄕㄣ", "深"}, {"wu0", "", "ㄊㄧㄢ", "天"},
+		{"gjn", "", "ㄙㄨ", "蘇"}, {"20", "", "ㄉㄢ", "單"}, {"png", "ㄕㄣ", "ㄕㄣ", "深"}, {"wu0", "", "ㄊㄧㄢ", "天"},
 	} {
 		s := swapSession()
 		if got := mixedType(s, tc.keys); got.Suggestion != tc.popup || tc.popup != "" && got.SuggestedText() != tc.popup {
@@ -81,13 +81,12 @@ func TestMixedTabCompletionStays(t *testing.T) {
 	}
 }
 
-// Tab 是使用者主動選的，換了就不換回去（png 換成 ㄕㄣ、20 換成原按鍵之後 Tab 不動）；換成的英文照樣補全
+// Tab 是使用者主動選的，換了就不換回去（png 換成 ㄕㄣ 之後 Tab 不動）；換成的英文照樣補全
 // （up 換成原按鍵後跳〔upon〕，收下就定了）。小視窗就是下一次 Tab 換成的樣子。
 func TestMixedTabStays(t *testing.T) {
 	for _, want := range [][]string{
 		{"up", "ㄧㄣ", "up", "upon", "upon"},
 		{"png", "png", "ㄕㄣ", "ㄕㄣ"},
-		{"20", "ㄉㄢ", "20", "20"},
 	} {
 		s := swapSession()
 		prev := mixedType(s, want[0])
@@ -222,7 +221,6 @@ func TestMixedTabBackspaceTrims(t *testing.T) {
 		{"hel", 1, "hell", "o", "hello "},
 		{"hel", 2, "hel", "pji3", "help我 "},
 		{"up", 1, "u", "", "u "},
-		{"20", 1, "2", "", "2 "},
 	} {
 		s := swapSession()
 		mixedType(s, tc.keys)

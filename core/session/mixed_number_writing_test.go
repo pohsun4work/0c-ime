@@ -89,6 +89,7 @@ func TestMixedDigitWordBeforeNumberPunct(t *testing.T) {
 		{"hello 03:00", "hello 03:00"},
 		{"2.7", "2.7"}, // ㄉㄡ˙ 沒有字，跟 #175 的 57 一樣不靠輕聲退回一聲出「都」
 		{"ji32.7", "我2.7"},
+		{"28604:1", "答04:1"},
 	} {
 		s := numberWritingSession()
 		if snap := mixedType(s, tc.keys); snap.Text() != tc.want {
@@ -98,9 +99,9 @@ func TestMixedDigitWordBeforeNumberPunct(t *testing.T) {
 			t.Errorf("%q 提交 %q，要 %q", tc.keys, got, tc.want)
 		}
 	}
-	// 接在中文後面、後面不是數字、或被選過的字照舊。
+	// 後面不是數字、或被選過的字照舊。
 	for _, tc := range []struct{ keys, want string }{
-		{"28604:1", "答案:1"},
+		{"28604", "答案"}, // 整串數字鍵 5 個、第一個字打了聲調：沒有前文時 答案 組得成詞照字（規格「數字」）
 		{"53:", "只:"},
 		{"04", "案"},
 		{"294-3", "戴爾"}, // -3 是 ㄦˇ：標點鍵和聲調鍵組得成字，是中文
@@ -118,13 +119,13 @@ func TestMixedDigitWordBeforeNumberPunct(t *testing.T) {
 	key(s, proto.KeyDown)
 	s.Handle(proto.Request{Type: proto.Select, Index: 0}) // 明確選了「案」
 	mixedType(s, ":1")
-	if got := key(s, proto.KeyEnter).Commit; got != "案:1" {
-		t.Errorf("選過的「案」後面打 :1 提交 %q，要「案:1」", got)
+	if got := key(s, proto.KeyEnter).Commit; got != "案:ㄅ" {
+		t.Errorf("選過的「案」後面打 :1 提交 %q，要「案:ㄅ」（: 前面不是數字，1 照注音）", got)
 	}
 }
 
-// #201：數字鍵＋聲調鍵出的字緊接在中文後面、自己緊接著半形 . , / 再打數字時，也改回原按鍵（我53,082 不是「我只,082」）。
-// 冒號（答案:1）、-（負數：大-800）、中間隔著照字面送出的數字（至3.5、至6,762：「降至3.5」）照舊是中文。
+// #201：數字鍵＋聲調鍵出的字緊接在中文後面、自己緊接著數字標點再打數字時，也改回原按鍵（我53,082 不是「我只,082」、
+// 規格「數字」的數字寫法：我04:10、我284-800）。中間隔著照字面送出的數字（至3.5、至6,762：「降至3.5」）照舊是中文。
 func TestMixedDigitWordAfterChineseBeforeNumberPunct(t *testing.T) {
 	for _, tc := range []struct{ keys, want string }{
 		{"ji353,082", "我53,082"},
@@ -133,10 +134,9 @@ func TestMixedDigitWordAfterChineseBeforeNumberPunct(t *testing.T) {
 		{"ji384.73", "我84.73"},
 		{"ji304/09", "我04/09"},
 		{"ji3 53,082", "我 53,082"},
+		{"ji304:10", "我04:10"},
+		{"ji3284-800", "我284-800"},
 		// 照舊
-		{"28604:1", "答案:1"},
-		{"ji304:10", "我案:10"},
-		{"ji3284-800", "我大-800"},
 		{"ji3543.5", "我至3.5"},
 		{"ji3546,762", "我至6,762"},
 		{"ji3294-3", "我戴爾"},

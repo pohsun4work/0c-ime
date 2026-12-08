@@ -130,6 +130,7 @@ type Session struct {
 	mixedKeys             map[int]string      // completed phonetic position → original keys, retained until edited/committed
 	mixedOrigins          map[int]mixedOrigin // 字面文字：使用者打的或系統補的；音節：選過的注音文、神經判過的（P8）
 	mixedRevisits         []*mixedRevisit     // 神經比過、之後帶著後文再比一次的混打決定（P7，最多 mixedRevisitSlots 個）
+	digitUndo             *digitRunUndo       // 上一個數字鍵把打了聲調的字改回數字（reviseDigitRun），接著的鍵跟它組字時放回來
 	mixedSpent            time.Duration       // 這個請求裡 P7 花掉的時間（每鍵預算 mixedNeuralDeadline）
 	mixedAsked            bool                // 這個請求裡已經為決定問過神經：回頭比留到下一鍵
 	mixedBusy             int                 // 評分超過期限後還有幾鍵不問神經（mixedBusyKeys）
@@ -1798,6 +1799,7 @@ func (s *Session) reset() {
 	s.mixedKeys = nil
 	s.mixedOrigins = nil
 	s.mixedRevisits = nil
+	s.digitUndo = nil
 	s.pendingToneKey, s.literalKeys = nil, nil
 	s.toneKeyDone = ""
 	s.clearDocumentContext()

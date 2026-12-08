@@ -277,7 +277,7 @@ func TestMixedSpaceRetriesUndecided(t *testing.T) {
 	}
 }
 
-// 只有數字的待定按鍵（10␣ 的 班 對 10）、數字接注音（205;␣ 的 20張）、數字鍵開頭的整個音節（2j04 的 斷 對 2萬）也交給神經比。
+// 數字接注音（205;␣ 的 20張）、數字鍵開頭的整個音節（2j04 的 斷 對 2萬）交給神經比；只有數字鍵的空白照畫面（10␣ 是 班），不問。
 func TestMixedNeuralDigits(t *testing.T) {
 	for _, tc := range []struct {
 		name, keys string
@@ -285,8 +285,7 @@ func TestMixedNeuralDigits(t *testing.T) {
 		want       string
 	}{
 		{"沒有評分器照規則", "10 ", nil, "班"},
-		{"數字照字面", "10 ", map[string]float64{"10": 0, "班": -10}, "10 "},
-		{"數字出字", "10 ", map[string]float64{"班": 0, "10": -10}, "班"},
+		{"只有數字鍵的空白照畫面", "10 ", map[string]float64{"10": 0, "班": -10}, "班"},
 		// 純數字緊接在中文後面、規則出中文的照規則（上 10␣ 是 上班）；後面有注音字母的照樣比（可是要 2j04 的 2萬），
 		// 規則照字面的也照樣比（205; 對 20張）。
 		{"中文後面的數字照規則", "ji310 ", map[string]float64{"10": 0, "班": -10}, "我班"},
@@ -295,11 +294,9 @@ func TestMixedNeuralDigits(t *testing.T) {
 		{"數字接注音", "ji3205; ", map[string]float64{"20張": 0, "205;": -10}, "我20張"},
 		{"數字鍵開頭的音節", "2j04", map[string]float64{"2萬": 0, "斷": -10}, "2萬"},
 		{"數字鍵開頭照規則", "2j04", map[string]float64{"斷": 0, "2萬": -10}, "斷"},
-		// 之 先贏；接著打的 分 讓 5 分 比較好時換回數字，空白還回來。
-		{"回頭換回數字", "5 zp ", map[string]float64{"之": 0, "5": -5, "5 分": 0, "之分": -10}, "5 分"},
 		{"數字寫法照規則", "15/4", map[string]float64{"1正": 0, "15/4": -10}, "15/4"},
-		// 後面 10␣ 的 班 也等著回頭比時，mp3 的 允 照樣等：接著打的 班 讓 mp3 翻回來（下載了 mp3 但）。
-		{"回頭比同時記兩個", "mp3 10 ", map[string]float64{"允": 0, "mp3": -5, "班": 0, "10": -3, "mp3 班": 0, "允 班": -10}, "mp3 班"},
+		// 後面 up␣ 的 音 也等著回頭比時，mp3 的 允 照樣等：接著打的 音 讓 mp3 翻回來。
+		{"回頭比同時記兩個", "mp3 up ", map[string]float64{"允": 0, "mp3": -5, "音": 0, "up": -3, "mp3 音": 0, "允 音": -10}, "mp3 音"},
 	} {
 		if got := repairCommit(splitSession(tc.scores, nil), tc.keys); got != tc.want {
 			t.Errorf("%s：%q 送出 %q，要 %q", tc.name, tc.keys, got, tc.want)
@@ -314,18 +311,18 @@ func TestMixedNeuralDigits(t *testing.T) {
 
 // 回頭比同時最多等 mixedRevisitSlots 個決定，多的放掉最有把握的；前面的換掉時後面的跟著移，下一鍵照樣比。
 func TestMixedNeuralRevisitSlots(t *testing.T) {
-	s := splitSession(map[string]float64{"允": 0, "mp3": -5, "班": 0, "10": -3, "之": 0, "5": -2}, nil)
-	mixedType(s, "mp3 10  5 ")
+	s := splitSession(map[string]float64{"允": 0, "mp3": -5, "音": 0, "up": -3}, nil)
+	mixedType(s, "mp3 up  up ")
 	var raws []string
 	for _, v := range s.mixedRevisits {
 		raws = append(raws, v.raw)
 	}
-	if !slices.Equal(raws, []string{"10", "5"}) {
+	if !slices.Equal(raws, []string{"up", "up"}) {
 		t.Errorf("要放掉贏最多的 允：留著 %q", raws)
 	}
-	// 我 讓 mp3 翻回來（班 往後移兩格），你 再讓 10 翻回來。
-	s = splitSession(map[string]float64{"允": 0, "mp3": -5, "班": 0, "10": -3, "mp3 班我": 0, "允 班我": -10, "班我你": -10, "10 我你": 0}, nil)
-	if got := repairCommit(s, "mp3 10 ji3su3"); got != "mp3 10 我你" {
+	// 我 讓 mp3 翻回來（音 往後移兩格），你 再讓 up 翻回來。
+	s = splitSession(map[string]float64{"允": 0, "mp3": -5, "音": 0, "up": -3, "mp3 音我": 0, "允 音我": -10, "音我你": -10, "up 我你": 0}, nil)
+	if got := repairCommit(s, "mp3 up ji3su3"); got != "mp3 up 我你" {
 		t.Errorf("前面換掉後面跟著移：送出 %q", got)
 	}
 }
@@ -344,40 +341,24 @@ func TestMixedNeuralRevisitWaitsAskedKey(t *testing.T) {
 	}
 }
 
-// 數字照空白的決定顯示：判成數字顯示 10、判成中文直接顯示注音 ㄅㄢ（Enter 照畫面送出）。決定有把握時不跳小視窗、
-// Tab 不動；沒把握時跳，Tab 換成另一個，換了就定了、再按不動。
-func TestMixedDigitsDisplayFollowsSpace(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		scores map[string]float64
-		shown  string
-	}{
-		{"判成數字", map[string]float64{"10": 0, "班": -10}, "10"},
-		{"判成中文", map[string]float64{"班": 0, "10": -10}, "ㄅㄢ"},
-	} {
-		s := splitSession(tc.scores, nil)
-		if snap := mixedType(s, "10"); snap.Text() != tc.shown || snap.Suggestion != "" {
-			t.Errorf("%s：顯示 %q、小視窗 %q", tc.name, snap.Text(), snap.Suggestion)
+// 只有數字鍵的待定按鍵不照神經顯示（規格「數字」）：神經偏好數字也顯示注音 ㄅㄢ、不跳小視窗、Tab 不動，
+// Enter 照畫面送出、空白出 班；要數字按 →。
+func TestMixedDigitsDisplayIgnoresNeural(t *testing.T) {
+	for _, tc := range []struct{ name, then, want string }{{"Enter", proto.KeyEnter, "ㄅㄢ"}, {"空白", " ", "班"}, {"→", proto.KeyRight, "10"}} {
+		s := splitSession(map[string]float64{"10": 0, "班": -10}, nil)
+		if snap := mixedType(s, "10"); snap.Text() != "ㄅㄢ" || snap.Suggestion != "" {
+			t.Fatalf("顯示 %q、小視窗 %q", snap.Text(), snap.Suggestion)
 		}
-		if got := key(s, proto.KeyTab).Text(); got != tc.shown {
-			t.Errorf("%s：沒有小視窗時 Tab %q", tc.name, got)
+		if got := key(s, proto.KeyTab).Text(); got != "ㄅㄢ" {
+			t.Errorf("Tab %q", got)
 		}
-		if got := key(s, proto.KeyEnter).Commit; got != tc.shown {
-			t.Errorf("%s：Enter %q", tc.name, got)
+		got := key(s, tc.then).Commit
+		if tc.then != proto.KeyEnter {
+			got = key(s, proto.KeyEnter).Commit
 		}
-	}
-
-	s := splitSession(map[string]float64{"班": 0, "10": -1}, nil)
-	if snap := mixedType(s, "10"); snap.Text() != "ㄅㄢ" || snap.Suggestion != "10" {
-		t.Fatalf("沒把握：顯示 %q、小視窗 %q", snap.Text(), snap.Suggestion)
-	}
-	for i := range 2 {
-		if got := key(s, proto.KeyTab); got.Text() != "10" || got.Suggestion != "" {
-			t.Errorf("第 %d 次 Tab：%q、小視窗 %q", i+1, got.Text(), got.Suggestion)
+		if got != tc.want {
+			t.Errorf("%s 之後送出 %q，要 %q", tc.name, got, tc.want)
 		}
-	}
-	if got := key(s, " ").Text(); got != "10 " {
-		t.Errorf("Tab 換成數字後空白：%q", got)
 	}
 }
 
