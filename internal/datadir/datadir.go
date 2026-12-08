@@ -50,7 +50,9 @@ func Open(dir string) (*engine.Engine, error) {
 	if err != nil {
 		return nil, fmt.Errorf("english：%w", err)
 	}
-	eng.English = englishpack.Revise(d)
+	if eng.English, err = englishpack.Revise(d); err != nil {
+		return nil, fmt.Errorf("english：%w", err)
+	}
 	eng.EnglishPack = m.Sources[0].Version
 	return eng, nil
 }

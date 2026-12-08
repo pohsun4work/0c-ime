@@ -72,6 +72,9 @@ type Settings struct {
 	AdvanceAfterSelect bool // 從候選窗選字後游標移到所選詞後面（#133）
 	CandidateCursor    string
 	CandidateLayout    string
+	// CandidateSize 是候選字大小（#396）：standard（預設）、large 或 extra-large。引擎不看，health 的 candidate_font_size
+	// 告訴外殼候選字幾點（CandidateFontSize），候選窗整個跟著放大。
+	CandidateSize string
 	// SelectionKeys 是候選窗的選字鍵（#112）：1234567890、1234qweras 或 asdfghjkl;。換成字母鍵時數字 1–0 仍照位置選字。
 	SelectionKeys string
 	// PersonalLearning：記住我選的字詞（#297）。關閉時照常選字，只是送出與手選不再寫進個人資料；「我的詞彙」不受影響。
@@ -244,6 +247,27 @@ const (
 	SelectHome   = "asdfghjkl;"
 )
 
+// 候選字大小（#396）的三級，由小到大。
+const (
+	SizeStandard   = "standard"
+	SizeLarge      = "large"
+	SizeExtraLarge = "extra-large"
+)
+
+var CandidateSizes = []string{SizeStandard, SizeLarge, SizeExtraLarge}
+
+// CandidateFontSize 是某一級的候選字字級（96 DPI 時的像素）：標準是 0.2.16 以前寫死的 18，外殼以它對 18 的比例放大
+// 整個候選窗；不認得的值當成標準。
+func CandidateFontSize(size string) int {
+	switch size {
+	case SizeLarge:
+		return 24
+	case SizeExtraLarge:
+		return 32
+	}
+	return 18
+}
+
 // 中英切換鍵（#117）。預設左右 Shift 都切換（#206；舊用戶的 right 由 AdoptBothShift 換一次）。
 const (
 	ToggleRight = "right"
@@ -342,11 +366,11 @@ func fields() []field {
 		tapLabels[strconv.Itoa(ms)] = strconv.FormatFloat(float64(ms)/1000, 'f', -1, 64) + " 秒"
 	}
 	return []field{
-		choiceField("selection", "選字方式", "神經選字會依前文重新排序候選，需要載入模型；只用統計引擎則完全依詞頻與個人詞庫，不載入模型",
+		choiceField("selection", "選字方式", "決定候選字順序的方法。",
 			Neural, []string{Neural, Statistical}, nil, func(s *Settings) *string { return &s.Selection }),
-		switchField("punctuation", "提交時補標點（Beta）", "提交時依句意補上標點，可能漏補或錯插；預設關閉，可自行開啟試用",
+		switchField("punctuation", "提交時補標點（Beta）", "送出時依句意自動補標點，可能漏補或補錯。",
 			false, func(s *Settings) *bool { return &s.Punctuation }),
-		switchField("document-context", "依前文選字", "依自己剛提交的文字選字",
+		switchField("document-context", "依前文選字", "參考你剛送出的文字來選字。",
 			true, func(s *Settings) *bool { return &s.DocumentContext }),
 		switchField("english-autocomplete", "英文模式自動補字", englishAutocompleteDescription,
 			false, func(s *Settings) *bool { return &s.EnglishAutocomplete }),
@@ -355,22 +379,25 @@ func fields() []field {
 			func(s *Settings) *string { return &s.ToggleKey }),
 		numberField("shift-tap-ms", shiftTapLabel, shiftTapDescription, DefaultShiftTapMS, ShiftTapChoices, tapLabels,
 			func(s *Settings) *int { return &s.ShiftTapMS }),
-		choiceField("start-mode", "開始時的中英模式", "新開的程式從這個模式開始；切換視窗後「全部共用同一個模式」時，是登入後一開始的模式",
+		choiceField("start-mode", "開始時的中英模式", "還沒切換過中英時，從注音還是英文開始。",
 			StartZhuyin, []string{StartZhuyin, StartEnglish}, map[string]string{StartZhuyin: "注音", StartEnglish: "英文"},
 			func(s *Settings) *string { return &s.StartMode }),
-		choiceField("mode-memory", "切換視窗後的中英模式", "換到別的程式或輸入框時，中英模式要不要跟著",
+		choiceField("mode-memory", "切換視窗後的中英模式", "換到別的程式或輸入框時，中英模式要不要跟著。",
 			ModeNative, []string{ModeNative, ModeShared}, map[string]string{ModeNative: "每個程式各自記住", ModeShared: "全部共用同一個模式"},
 			func(s *Settings) *string { return &s.ModeMemory }),
-		switchField("esc-clear", "按 Esc 清除整段組字", "關閉時 Esc 只清除還沒打完的注音，已組好的字保留",
+		switchField("esc-clear", "按 Esc 清除整段組字", "關閉時 Esc 只清除還沒打完的注音，已組好的字保留。",
 			true, func(s *Settings) *bool { return &s.EscClear }),
-		choiceField("candidate-cursor", "修改字詞的位置", "按 ↓ 開候選時，修改游標前方或後方的字詞；橫排時前方是左側，後方是右側。游標在句尾時後方沒有字，一律修改前方的詞",
+		choiceField("candidate-cursor", "修改字詞的位置", "開候選窗時，修改游標前方還是後方的字詞。",
 			"after", []string{"before", "after"}, nil, func(s *Settings) *string { return &s.CandidateCursor }),
-		switchField("advance-after-select", "選字後游標移到下一個字", "從候選窗選好字後，游標跳到所選的詞後面，可以接著按 ↓ 改下一個字；修改游標前方字詞時往後移一個字。游標在句尾時不動",
+		switchField("advance-after-select", "選字後游標移到下一個字", "選好字後游標跳到那個詞後面，可以接著改下一個字。",
 			false, func(s *Settings) *bool { return &s.AdvanceAfterSelect }),
-		choiceField("candidate-layout", "選字排列", "直排，或每排五個的多排選字（選字鍵 1234qweras 時每排四個）",
+		choiceField("candidate-layout", "選字排列", "候選字的排列方式。",
 			"vertical", []string{"vertical", "grid", "horizontal"}, map[string]string{"vertical": "直排", "grid": "多排", "horizontal": "橫排"},
 			func(s *Settings) *string { return &s.CandidateLayout }),
-		choiceField("selection-keys", "選字鍵", "候選窗用哪一排鍵選字（每頁 9 個時用前 9 個鍵）；換成字母鍵時，數字鍵仍可照位置選字",
+		choiceField("candidate-size", "候選字大小", "候選窗的字放大，選字鍵、附註和頁碼一起變大。",
+			SizeStandard, CandidateSizes, map[string]string{SizeStandard: "標準", SizeLarge: "大", SizeExtraLarge: "特大"},
+			func(s *Settings) *string { return &s.CandidateSize }),
+		choiceField("selection-keys", "選字鍵", "候選窗用哪一排鍵選字，每頁 9 個時用前 9 個鍵。",
 			SelectDigits, []string{SelectDigits, SelectQwer, SelectHome},
 			map[string]string{SelectDigits: "1 2 3 4 5 6 7 8 9 0", SelectQwer: "1 2 3 4 q w e r a s", SelectHome: "a s d f g h j k l ;"},
 			func(s *Settings) *string { return &s.SelectionKeys }),
@@ -378,29 +405,29 @@ func fields() []field {
 			true, func(s *Settings) *bool { return &s.PersonalLearning }),
 		switchField("redundant-keys", "重複按的注音當成一次", redundantKeysDescription,
 			true, func(s *Settings) *bool { return &s.RedundantKeys }),
-		choiceField("shift-space", "Shift＋空白", "切換全半形時也包含英文與數字",
+		choiceField("shift-space", "Shift＋空白", "切換全半形時也包含英文與數字。",
 			inputstyle.ShiftSpaceDisabled, []string{inputstyle.ShiftSpaceDisabled, inputstyle.ShiftSpaceFullWidth, inputstyle.ShiftSpaceSpace, inputstyle.ShiftSpaceSingle},
 			map[string]string{inputstyle.ShiftSpaceDisabled: "不使用", inputstyle.ShiftSpaceFullWidth: "切換全半形", inputstyle.ShiftSpaceSpace: "插入空白", inputstyle.ShiftSpaceSingle: "開單字候選"},
 			func(s *Settings) *string { return &s.ShiftSpace }),
-		choiceField("candidate-tab", "候選窗的 Tab", "已顯示候選字時的 Tab 操作",
+		choiceField("candidate-tab", "候選窗的 Tab", "已顯示候選字時的 Tab 操作。",
 			inputstyle.CandidateTabLength, []string{inputstyle.CandidateTabLength, inputstyle.CandidateTabGrid, inputstyle.CandidateTabNext},
 			map[string]string{inputstyle.CandidateTabLength: "切換字詞長度", inputstyle.CandidateTabGrid: "展開多排候選", inputstyle.CandidateTabNext: "移到下一個候選"},
 			func(s *Settings) *string { return &s.CandidateTab }),
-		choiceField("candidate-space", "候選窗的空白鍵", "候選窗開啟時按空白鍵",
+		choiceField("candidate-space", "候選窗的空白鍵", "候選窗開啟時按空白鍵。",
 			inputstyle.CandidateSpacePage, []string{inputstyle.CandidateSpacePage, inputstyle.CandidateSpaceSelect},
 			map[string]string{inputstyle.CandidateSpacePage: "下一頁", inputstyle.CandidateSpaceSelect: "選取候選字"},
 			func(s *Settings) *string { return &s.CandidateSpace }),
-		choiceField("candidate-enter", "候選窗的 Enter", "確認候選字後是否同時送出整段組字",
+		choiceField("candidate-enter", "候選窗的 Enter", "確認候選字後是否同時送出整段組字。",
 			inputstyle.CandidateEnterSelect, []string{inputstyle.CandidateEnterSelect, inputstyle.CandidateEnterCommit},
 			map[string]string{inputstyle.CandidateEnterSelect: "選字並保留組字", inputstyle.CandidateEnterCommit: "選字並送出"},
 			func(s *Settings) *string { return &s.CandidateEnter }),
-		numberField("page-size", "每頁候選數", "每頁顯示幾個候選字詞", 9, []int{9, 10}, nil,
+		numberField("page-size", "每頁候選數", "每頁顯示幾個候選字詞。", 9, []int{9, 10}, nil,
 			func(s *Settings) *int { return &s.PageSize }),
-		choiceField("shift-delete", "Shift＋Delete", "沒開候選窗時按 Shift＋Delete：同 Delete（反白學到的英文建議時是忘掉它），或在注音沒打完時只退回聲調",
+		choiceField("shift-delete", "Shift＋Delete", "沒開候選窗時按 Shift＋Delete：同 Delete（反白學到的英文建議時是忘掉它），或在注音沒打完時只退回聲調。",
 			inputstyle.ShiftDeleteDelete, []string{inputstyle.ShiftDeleteDelete, inputstyle.ShiftDeleteTone},
 			map[string]string{inputstyle.ShiftDeleteDelete: "同 Delete", inputstyle.ShiftDeleteTone: "退回聲調"},
 			func(s *Settings) *string { return &s.ShiftDelete }),
-		choiceField("candidate-navigation", "候選方向鍵", "水平操作為左右選候選、上下翻頁；排列外觀可另選",
+		choiceField("candidate-navigation", "候選方向鍵", "水平操作為左右選候選、上下翻頁；排列外觀可另選。",
 			inputstyle.NavigationLayout, []string{inputstyle.NavigationLayout, inputstyle.NavigationHorizontal},
 			map[string]string{inputstyle.NavigationLayout: "依候選排列", inputstyle.NavigationHorizontal: "水平操作"},
 			func(s *Settings) *string { return &s.CandidateNavigation }),
@@ -412,7 +439,7 @@ func fuzzyItems() []field {
 	var out []field
 	for _, p := range fuzzy.Pairs() {
 		out = append(out, field{key: "fuzzy-" + p.ID(), label: "模糊音 " + p.Symbols(),
-			description: "把近音的字也列進候選，原音仍排在前面；「自動修正」（實驗）會在上下文明顯支持近音時另外自動改字",
+			description: "把近音的字也列進候選，原音排在前面。",
 			def:         DefaultFuzzy, values: []string{"off", "select", "auto"},
 			get: func(s Settings) string { return s.FuzzyConfig().Mode(p).String() },
 			set: func(s *Settings, v string) {
@@ -749,28 +776,43 @@ func disabledBy(reason string) string {
 	return ""
 }
 
-const englishAutocompleteDescription = "單按 Shift 切換到英文模式後，輸入至少兩個字母時顯示補全候選，三個字母起也提供拼字修正；按 Tab 補全或修正拼字、Esc 關閉。" +
-	"「我的詞彙」的英文詞排在最前面；自己打過幾次的英文單字會記在本機，之後也會建議（私人欄位與關閉「記住我選的字詞」時不記）。" +
-	"空白送出單字並輸入空格；Enter 只送出單字，再按一次才換行或執行"
+const englishAutocompleteDescription = "英文模式打字時建議單字，按 Tab 補上；Enter 先送出單字，再按一次才換行。"
 
 const redundantKeysDescription = "同一個注音鍵多按了幾下，相不相鄰都當成按一次：wuuuu/6、wu//6、wuwu/6 是「停」，ggggk6 是「什」。" +
-	"關閉時多按的鍵照字面留下（wuuuu/6 是 wuuu營）"
+	"關閉時多按的鍵照字面留下（wuuuu/6 是 wuuu營）。"
 
-// personalLearningDescription 是「記住我選的字詞」（#297）的說明：關閉時什麼照常、什麼不記、已學的怎麼清。
-const personalLearningDescription = "選過的字詞會排到前面，常用的英文單字也會記住；學習資料只存在這台電腦。" +
-	"關閉後照常選字（神經選字、依前文選字照舊，已經學到的也照常使用），只是不再記下新的選擇和英文單字；" +
-	"「我的詞彙」照常可以加詞。要清掉已經學到的，到「我的詞彙」的「靈犀學到的」按「清除學習紀錄」"
+const personalLearningDescription = "選過的字詞之後會排到前面；學習資料只存在這台電腦。"
 
-// toggleKeyDescription：時限可調（#319），這裡不寫秒數，指向那一項，免得說明跟設定不一致。
-// Ctrl＋空白鍵是繁中輸入法的系統熱鍵，外殼接到就切換（#117），不受這一項影響。
-const toggleKeyDescription = "單按哪個 Shift 切換注音／英文；按住 Shift 超過「" + shiftTapLabel + "」、或 Shift 加字母（打大寫）不算切換。沒用來切換的 Shift 照系統原本的用途。" +
-	"預設左右 Shift 都可以切換，不想讓左 Shift 切換可改成「右 Shift」；按著 Shift 點滑鼠選取也不算切換。也可以按 Ctrl＋空白鍵"
+// toggleKeyDescription：時限可調（#319），這裡不寫秒數。不用 Shift 時怎麼切換寫在 valueHints。
+const toggleKeyDescription = "單按哪個 Shift 切換注音和英文。"
 
 // 「單按 Shift 的時限」（#319）的名稱與說明。
 const (
 	shiftTapLabel       = "單按 Shift 的時限"
-	shiftTapDescription = "按下 Shift 到放開在這個時間內才算單按，切換注音／英文。按得比較慢、常切換不成功時調長；打字時常不小心切到英文時調短"
+	shiftTapDescription = "多快放開 Shift 才算單按；常切不過去就調長，常誤切就調短。"
 )
+
+// valueHints 是選項各自的一句提示（Item.ValueHints，#362）：設定程式在說明下面只顯示目前選中那個選項的。
+// 只寫選項名稱看不出來的事。
+func valueHints(key string) map[string]string {
+	switch key {
+	case "selection":
+		return map[string]string{Neural: "依前文重新排序候選，需要載入模型。", Statistical: "只看詞頻和你的個人詞庫，不載入模型。"}
+	case "toggle-key":
+		return map[string]string{ToggleNone: "改按 Ctrl＋空白鍵，或點工作列的「中／英」切換。"}
+	case "candidate-cursor":
+		return map[string]string{"before": "橫排文字時是游標左邊的字詞。", "after": "橫排文字時是游標右邊的字詞；游標在句尾時改前方的詞。"}
+	case "candidate-layout":
+		return map[string]string{"grid": "每排五個；選字鍵是 1 2 3 4 q w e r a s 時每排四個。"}
+	case "selection-keys":
+		letters := "數字鍵仍然可以照位置選字。"
+		return map[string]string{SelectQwer: letters, SelectHome: letters}
+	}
+	if strings.HasPrefix(key, "fuzzy-") {
+		return map[string]string{"select": "只在候選裡多列近音字，不會自動改字。", "auto": "實驗功能：前後文明顯是近音時，直接幫你改字。"}
+	}
+	return nil
+}
 
 // Keys 列出可用 Set 修改的項目與允許值，供命令列說明使用。
 func Keys() map[string]string {
@@ -798,6 +840,10 @@ type Item struct {
 	DisabledBy string `json:"disabled_by,omitempty"`
 	// ValueLabels 是選項的顯示名稱；沒有時設定程式照自己的對照表。
 	ValueLabels map[string]string `json:"value_labels,omitempty"`
+	// ValueHints 是各選項的一句提示（#362，{值: 提示}）：介面在說明下面只顯示目前選中那個值的。
+	ValueHints map[string]string `json:"value_hints,omitempty"`
+	// Keywords 是搜尋用的關鍵字（#363）：設定程式的搜尋連同名稱、說明、選項名稱與提示一起比對，不顯示在設定頁上。
+	Keywords []string `json:"keywords,omitempty"`
 }
 
 // Items 依固定順序列出所有可修改的設定。
@@ -807,16 +853,17 @@ func (s Settings) Items() []Item {
 	for _, f := range list {
 		reason := s.disabledReason(f.key)
 		out = append(out, Item{Key: f.key, Type: "choice", Values: f.values, Default: f.def, Value: f.get(s), Label: f.label, Description: f.description,
-			Disabled: reason != "", DisabledReason: reason, DisabledBy: disabledBy(reason), ValueLabels: f.labels})
+			Disabled: reason != "", DisabledReason: reason, DisabledBy: disabledBy(reason), ValueLabels: f.labels,
+			ValueHints: valueHints(f.key), Keywords: keywords(f.key)})
 	}
 	return out
 }
 
 // HealthInfo 是引擎 health 回報的啟動配置：鍵是設定檔的欄位名（選字方式是 selection_setting），開關寫 true／false，
 // 模糊音合成一項 fuzzy（核心設定的 Key）。補標點不在這裡：引擎另外回報模型狀態 punctuation_state。
-// 外殼讀其中幾項（toggle_key、shift_space、start_mode…）；0c-update 用 RunningValues 換回命令列寫法跟設定檔比較。
+// 外殼讀其中幾項（toggle_key、shift_space、start_mode、候選字幾點的 candidate_font_size…）；0c-update 用 RunningValues 換回命令列寫法跟設定檔比較。
 func (s Settings) HealthInfo() map[string]string {
-	info := map[string]string{"fuzzy": s.FuzzyConfig().Key()}
+	info := map[string]string{"fuzzy": s.FuzzyConfig().Key(), "candidate_font_size": strconv.Itoa(CandidateFontSize(s.CandidateSize))}
 	for _, f := range fields() {
 		if key, ok := healthKey(f); ok {
 			info[key] = f.health(f.get(s))

@@ -75,3 +75,39 @@ func TestCompleteRequestRefusesAnotherWord(t *testing.T) {
 		t.Fatalf("送出 %q", got)
 	}
 }
+
+// 游標不在最後時 → 是移游標，不接受補全。
+func TestRightArrowMovesCursorBeforeEnd(t *testing.T) {
+	s := newCompletionSession()
+	s.Toneless = false
+	symbolType(s, "ㄋㄧˇㄧˊㄌㄨˋㄕㄨㄣˋ")
+	key(s, proto.KeyLeft)
+	snap := key(s, proto.KeyRight)
+	if snap.Text() != "你一路順" || snap.Cursor.Rune != 4 {
+		t.Fatalf("→ 應只移游標：%+v", snap)
+	}
+}
+
+// 同音替換預覽只有 Tab 能接受；→ 不改字。
+func TestRightArrowDoesNotAcceptHomophoneRewrite(t *testing.T) {
+	s := homophoneSession()
+	typeXiaolong(s)
+	key(s, proto.KeyTab)
+	if snap := key(s, proto.KeyRight); snap.Text() != "小龍" {
+		t.Fatalf("→ 接受了同音替換：%+v", snap)
+	}
+}
+
+// 沒有補全時，句尾的 → 照舊吃掉不動作：文字與游標都不變（#338）。
+func TestRightArrowAtEndWithoutCompletionKeepsComposition(t *testing.T) {
+	s := newCompletionSession()
+	s.Toneless = false
+	snap := symbolType(s, "ㄋㄧˇ")
+	if snap.Suggestion != "" {
+		t.Fatalf("不該有補全：%+v", snap)
+	}
+	after := key(s, proto.KeyRight)
+	if !after.Handled || after.Text() != snap.Text() || after.Cursor != snap.Cursor {
+		t.Fatalf("→ 改了組字：%+v → %+v", snap, after)
+	}
+}

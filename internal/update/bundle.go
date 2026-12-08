@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 )
 
 const MaxArchive = int64(1 << 30)
@@ -46,6 +47,10 @@ type Release struct {
 	OS      string            `json:"os"`
 	Arch    string            `json:"arch"`
 	Files   map[string]string `json:"files"`
+	// TSFRegistration（Windows）是 TSF 註冊內容的指紋（platforms/windows/tsf/src/register.rs 的 registration_spec 加上
+	// 有沒有 32 位元 DLL，取 SHA-256）。與已安裝版本相同時外殼更新不必重新註冊、不需要系統管理員（#294）。舊套件沒有這個欄位；
+	// 舊版更新器不認得它也照常讀（encoding/json 略過未知欄位）。
+	TSFRegistration string `json:"tsf_registration,omitempty"`
 }
 
 func Hash(file string) (string, error) {
@@ -148,6 +153,9 @@ func Verify(root, targetOS, targetArch string) (*Release, error) {
 		return nil, err
 	}
 	required = append(required, "0c-update.exe", layout.DLL, layout.Server, layout.UI)
+	if r.TSFRegistration != "" && !hashPattern.MatchString(r.TSFRegistration) {
+		return nil, fmt.Errorf("invalid tsf_registration")
+	}
 	for _, n := range required {
 		if _, ok := r.Files[n]; !ok {
 			return nil, fmt.Errorf("missing bundle file: %s", n)
@@ -196,10 +204,11 @@ func Verify(root, targetOS, targetArch string) (*Release, error) {
 	return &r, nil
 }
 
-// Stage requires a checksum from a trusted release feed or an explicit user argument.
-// It never runs code and only writes under a new private temporary directory (never next to the archive,
-// which may be on a USB stick or in any folder).
-func Stage(archive, expected, targetOS, targetArch string) (string, func(), error) {
+// StageIn requires a checksum from a trusted release feed or an explicit user argument.
+// It never runs code and only writes under a new private temporary directory below scratch (empty for the
+// system temp directory, also the fallback when scratch cannot be created), never next to the archive,
+// which may be on a USB stick or in any folder.
+func StageIn(scratch, archive, expected, targetOS, targetArch string) (string, func(), error) {
 	noop := func() {}
 	if !hashPattern.MatchString(expected) {
 		return "", noop, fmt.Errorf("a lowercase SHA-256 is required")
@@ -218,7 +227,10 @@ func Stage(archive, expected, targetOS, targetArch string) (string, func(), erro
 	if actual != expected {
 		return "", noop, fmt.Errorf("archive SHA-256 mismatch")
 	}
-	temp, err := os.MkdirTemp("", stagePrefix)
+	temp, err := os.MkdirTemp(scratch, stagePrefix)
+	if err != nil && scratch != "" {
+		temp, err = os.MkdirTemp("", stagePrefix)
+	}
 	if err != nil {
 		return "", noop, err
 	}
@@ -241,6 +253,28 @@ func Stage(archive, expected, targetOS, targetArch string) (string, func(), erro
 }
 
 const stagePrefix = "0c-update-"
+
+// RemoveStale 刪除 dir 底下名稱以 prefixes 開頭、超過 age 沒有變動的目錄：被中斷的下載與安裝留下的暫存，
+// 放在使用者資料目錄時不像系統暫存目錄會被清理。dir 必須是更新器專用的暫存根目錄，不要傳使用者的資料夾。
+func RemoveStale(dir string, age time.Duration, prefixes ...string) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		for _, prefix := range prefixes {
+			if strings.HasPrefix(e.Name(), prefix) {
+				if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > age {
+					os.RemoveAll(filepath.Join(dir, e.Name()))
+				}
+				break
+			}
+		}
+	}
+}
 
 func extract(archive, root string) error {
 	seen := map[string]bool{}

@@ -828,8 +828,9 @@ func (s *Session) decideMixedTone(raw, key string, sym rune) mixedToneAction {
 	// 字母與數字鍵混打、順序顛倒的按鍵（#249）：真的在打注音時不會這樣打。數字開頭的是數字接注音（70億 的 70＋u4、30度 的 30＋2j4，不是 7彥、3段）；
 	// 其他的照字面（i14 不是播，比照 #175 的 813）。字母開頭而且緊接中文的（我＋u2,6）照舊組成反序的音節（#119）；
 	// 數字鍵聲母晚一鍵的兩鍵組成常用字的（k27 的、j14 不）不論前面是什麼都組字（lateDigitInitial）。
+	// 緊接中文、數字鍵韻母早一鍵的兩鍵（檢＋8t6）切得成「8持」也組得成「查」，比機率（lateLetterInitial，#364）。
 	if key != " " && s.mixed.choice == 0 && s.reversedAlnum(raw) {
-		if at, done, ok := s.numberThenSyllable(raw, sym); ok {
+		if at, done, ok := s.numberThenSyllable(raw, sym); ok && !s.lateLetterInitial(raw, sym, done) {
 			act := mixedSyllable(at, done)
 			act.plain = true
 			return act
@@ -998,11 +999,17 @@ func (s *Session) mixedBoundary(raw, key string, tone rune) (int, zhuyin.Syllabl
 			continue
 		}
 		score := s.mixedSyllableScore(done)
-		ratio := float64(mixedMoveRatio)
+		need := mixedMoveRatio * bestScore
 		if best > 0 && raw[at:best] == "s" && s.mixedEnglishWord(raw[:at]) {
-			ratio = mixedPluralRatio
+			need = mixedPluralRatio * bestScore
 		}
-		if best == 0 || score > 0 && score >= ratio*bestScore {
+		if best > 0 && englishThenDigits(raw[:best], at) {
+			// #359：英文字（與緊接的數字）後面的數字鍵（1 ㄅ、2 ㄉ、5 ㄓ）組得成字就先算給中文（AI對、GDP比、apple比、gta5著），
+			// 不跟拿掉數字鍵後剩下的按鍵（AI2為、GDP1以、gta55物）比常用程度，跟 #249 的 mixedAfterAlnum 一樣數字鍵先算給中文。
+			// 以聲調鍵結尾的英數詞（ps4、usb4）從詞的後面切開，見 literalTokenPrefix。組成罕用字的（mixedRareFloor）照舊。
+			need = mixedRareFloor
+		}
+		if best == 0 || score > 0 && score >= need {
 			best, bestScore, bestSyl = at, score, done
 		}
 	}
@@ -1056,6 +1063,13 @@ func (s *Session) mixedBoundary(raw, key string, tone rune) (int, zhuyin.Syllabl
 		return s.mixedAfterLetter(raw, key, tone)
 	}
 	return best, bestSyl, true
+}
+
+// englishThenDigits（#359）：prefix 是英文字母接一串數字，at 落在那串數字裡（apple1 的 1 前面、gta55 的第二個 5 前面），
+// 也就是從 at 起的數字鍵是要讓給中文的那一段（mixedLiteralPrefix 已確認前段是英文字或英文字接數字）。
+func englishThenDigits(prefix string, at int) bool {
+	letters := len(prefix) - len(strings.TrimLeftFunc(prefix, func(r rune) bool { return r <= unicode.MaxASCII && unicode.IsLetter(r) }))
+	return letters > 0 && at >= letters && at < len(prefix) && strings.Trim(prefix[letters:], "0123456789") == ""
 }
 
 // mixedAfterTypo：打錯一鍵的注音（qji3：ㄆㄨㄛˇ 組不成音節）在聲調鍵後仍是待定的按鍵，之後的注音會一路接在後面，
@@ -1352,6 +1366,58 @@ func (s *Session) lateDigitInitial(raw string, tone rune) bool {
 	done, ok := s.mixedReading(raw, tone)
 	// 系統機率是下限（同 #55 的 rareDigitReading）：學了其他字讓個人機率變低，不該讓 k27 又變回照字面。
 	return ok && (s.mixedSyllableScore(done) >= mixedUnknownWordFloor || s.mixedSystemSyllableScore(done) >= mixedUnknownWordFloor)
+}
+
+// mixedLateLetterRatio（#364）：lateLetterInitial 的取捨。「數字＋字」的機率不到照位置組字的這個倍數就組字。
+// 0.2.13 資料包：我＋8t6 是 1.8（查）、檢＋8t6 是 0.002、我＋9y4 是 0.12（在）；第＋9h4 是 92（9次）、的＋9h4 是 17、我＋8g4 是 1,300（8是）、
+// 上午＋8g6 是 125（8時）。語料裡真的在打數字的 1,253 處，門檻 1、3、10 各有 60、69、79 處變成字（門檻 3 的 63 處是「9字頭」，跟「在」分不開），
+// 韻母先打的 2,768 個字各救回 86%、93%、96%；3 以後多救的大多是拿「9次」換的。
+const mixedLateLetterRatio = 3
+
+// lateLetterInitial（#364）：緊接中文的兩鍵，數字鍵上的韻母（8 ㄚ、9 ㄞ、0 ㄢ）比字母鍵上的聲母早一鍵（8t 是 ㄚㄔ），接明確的聲調鍵。
+// 快打時右手上排的韻母鍵常比左手的聲母鍵先到，跟 lateDigitInitial 是同一件事的另一個方向。緊接中文的反序兩鍵本來就照位置組字
+// （#119：我＋8x4 是我辣、我＋0b6 是我然），但聲母自己就成音節的（ㄔ ㄕ ㄖ ㄗ ㄘ ㄙ：t g b y h n）會先被 numberThenSyllable 切成
+// 「數字＋字」：檢＋8t6 是「檢8持」不是檢查，我＋9y4 是「我9字」不是我在。這兩種讀法都說得通（第＋9h4 的「第9次」、上午＋8g6 的
+// 「上午8時」是真的數字），所以比機率：照位置組的字接在前面那段中文後面的機率，對 alone（聲母自己的音節）接在數字後面的機率。
+// 後者不到前者的 mixedLateLetterRatio 倍就照位置組字，↓ 第二個是原按鍵（#274）。
+// 照舊的：句首、空白、英文、標點後面（數字開頭的多半真的是數字，8持、9次）；緊接字面數字的（30次 的 0h4）；輕聲找不到字改讀一聲的；
+// 接空白的一聲（緊接中文本來就照位置組字：我＋8t␣ 是我差）；聲母自己不成音節的（本來就不走這裡）。
+func (s *Session) lateLetterInitial(raw string, tone rune, alone zhuyin.Syllable) bool {
+	if len(raw) != 2 || !unicode.IsDigit(rune(raw[0])) || !unicode.IsLetter(rune(raw[1])) || !s.keyIsInitial(rune(raw[1])) || !s.mixedAfterChinese() {
+		return false
+	}
+	done, ok := s.mixedReading(raw, tone)
+	if !ok || tone == '˙' && done.ToneOf() != 5 {
+		return false
+	}
+	return s.mixedNumberScore(alone) < mixedLateLetterRatio*s.mixedFollowScore(done)
+}
+
+// mixedFollowScore：音節 syl 接在游標前面那段中文（至多 decode.MaxWordLen 個音節）後面的解碼機率，是連同 syl 的最佳路徑機率
+// 除以原來那段的（檢＋ㄔㄚˊ 是「檢查」對「檢」）。游標前面沒有中文音節時就是句首的單音節機率（mixedSyllableScore）。
+func (s *Session) mixedFollowScore(syl zhuyin.Syllable) float64 {
+	begin := s.cursor
+	for begin > 0 && !s.literals[begin-1] && s.cursor-begin < decode.MaxWordLen {
+		begin--
+	}
+	best := func(syls []zhuyin.Syllable) float64 {
+		if len(syls) == 0 {
+			return 0
+		}
+		dec := &decode.Decoder{Lex: s.model.Source(), Score: s.model}
+		_, score := dec.Best(input.Exact{}.Expand(syls), nil, true)
+		return score
+	}
+	run := s.syls[begin:s.cursor:s.cursor]
+	return math.Exp(best(append(run, syl)) - best(run))
+}
+
+// mixedNumberScore：單一音節緊接在阿拉伯數字後面的解碼機率，數字的語境同 numberScorer（以常見中文數詞當前詞的平均）：
+// 量詞與單位（次、時、日）比句首高，其他字（持、字）比句首低。
+func (s *Session) mixedNumberScore(syl zhuyin.Syllable) float64 {
+	dec := &decode.Decoder{Lex: s.model.Source(), Score: &numberScorer{Model: s.model}}
+	_, score := dec.Best(input.Exact{}.Expand([]zhuyin.Syllable{syl}), nil, true)
+	return math.Exp(score)
 }
 
 // reversedTone（#119）：t 只有字母與數字鍵順序顛倒的兩鍵接一個聲調鍵（p54、j23、i14），是照 #249 留下的英數寫法，不是帳號、編號：
@@ -1889,7 +1955,7 @@ func mixedLetterWord(raw string) bool { return strings.EqualFold(raw, "a") }
 // A full speller also recognizes letter names (t/u/g). They must not turn
 // ordinary one-key first-tone Chinese into English; a and I are actual words.
 func (s *Session) mixedEnglishWord(raw string) bool {
-	return (len(raw) > 1 || strings.EqualFold(raw, "a") || strings.EqualFold(raw, "i")) && (s.English.Has(raw) || s.personalEnglishAllowed() && s.model.EnglishKnown(raw))
+	return (len(raw) > 1 || strings.EqualFold(raw, "a") || strings.EqualFold(raw, "i")) && (s.englishDict().Has(raw) || s.personalEnglishAllowed() && s.model.EnglishKnown(raw))
 }
 
 // mixedKey only handles printable pending input. Navigation/commit/candidates
@@ -2005,16 +2071,16 @@ func (s *Session) personalEnglishAllowed() bool { return !s.private && !s.paused
 
 func (s *Session) englishPrefix(prefix string, limit int) []english.Candidate {
 	if !s.personalEnglishAllowed() {
-		return s.English.Prefix(prefix, limit)
+		return s.englishDict().Prefix(prefix, limit)
 	}
-	return s.model.EnglishPrefix(s.English, prefix, limit)
+	return s.model.EnglishPrefix(s.englishDict(), prefix, limit)
 }
 
 func (s *Session) englishCorrections(text string, limit int) []english.Candidate {
 	if !s.personalEnglishAllowed() {
-		return s.English.Corrections(text, limit)
+		return s.englishDict().Corrections(text, limit)
 	}
-	return s.model.EnglishCorrections(s.English, text, limit)
+	return s.model.EnglishCorrections(s.englishDict(), text, limit)
 }
 
 // zhuyinKey 非零時，這格是單一注音鍵＋空白留下的注音符號，提交時據以更新選過的注音文（zhuyin_keys.go，#208）。
@@ -2039,6 +2105,7 @@ func (s *Session) insertMixedLiteral(text string, assisted, explicit bool) {
 
 func (s *Session) shiftMixedOrigins(at, delta int) {
 	if len(s.mixedOrigins) == 0 {
+		s.mixedOrigins = nil // 同 shiftLiterals：空表不原地寫
 		return
 	}
 	next := map[int]mixedOrigin{}
@@ -2128,7 +2195,7 @@ func (s *Session) mixedEnglishCommits() []personal.EnglishCommit {
 			}
 			event.Text = word.String()
 			if tracked && personal.EnglishToken(event.Text) {
-				event.Suspicious = s.English.NearCommon(event.Text, 50)
+				event.Suspicious = s.English.NearCommon(event.Text, englishCommonPrior(s.English))
 				out = append(out, event)
 			}
 			start = pos + 1

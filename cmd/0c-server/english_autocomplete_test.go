@@ -42,10 +42,17 @@ func testSavedEnglishAutocomplete(t *testing.T, full bool) {
 				t.Fatal(err)
 			}
 		}
-		if err := englishpack.Compile("../../data/english", filepath.Join(target, "english")); err != nil {
+		if err := englishpack.CompileRanked("../../data/english", filepath.Join(target, "english")); err != nil {
 			t.Fatal(err)
 		}
-		data, words = target, 82039 // 含 internal/englishpack/revise.tsv 加的縮寫、拿掉的 ck
+		d, _, err := englishpack.Load(filepath.Join(target, "english"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d, err = englishpack.Revise(d); err != nil {
+			t.Fatal(err)
+		}
+		data, words = target, d.Len()
 	}
 	sock := testPipe("autocomplete")
 	config := settings.Default()

@@ -117,7 +117,7 @@ func TestArchivesRejectTraversalLinksAndDuplicateNames(t *testing.T) {
 func TestStageVerifiesHashAndZip(t *testing.T) {
 	file := zipFixture(t, filepath.Join(t.TempDir(), "valid.zip"))
 	hash, _ := Hash(file)
-	staged, cleanup, err := Stage(file, hash, "windows", "amd64")
+	staged, cleanup, err := StageIn("", file, hash, "windows", "amd64")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,9 +125,70 @@ func TestStageVerifiesHashAndZip(t *testing.T) {
 	if _, err = Verify(staged, "windows", "amd64"); err != nil {
 		t.Fatal(err)
 	}
-	if _, clean, err := Stage(file, strings.Repeat("0", 64), "windows", "amd64"); err == nil {
+	if _, clean, err := StageIn("", file, strings.Repeat("0", 64), "windows", "amd64"); err == nil {
 		clean()
 		t.Fatal("wrong archive hash accepted")
+	}
+}
+
+// 解開的位置由呼叫端指定（使用者資料目錄的暫存區），不放在壓縮包旁邊：使用者指定的壓縮包可能在隨身碟
+// 或任何資料夾。指定位置建不起來時退回系統暫存目錄，更新不因此失敗。
+func TestStageInUsesTheGivenScratchNotTheArchiveFolder(t *testing.T) {
+	usb := t.TempDir()
+	file := zipFixture(t, filepath.Join(usb, "package.zip"))
+	hash, _ := Hash(file)
+	scratch := t.TempDir()
+	staged, cleanup, err := StageIn(scratch, file, hash, "windows", "amd64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	temp := filepath.Dir(staged)
+	if filepath.Dir(temp) != scratch || !filepath.IsAbs(staged) {
+		t.Fatalf("staged %q is not under the scratch directory %q", staged, scratch)
+	}
+	if entries, _ := os.ReadDir(usb); len(entries) != 1 {
+		t.Fatalf("nothing may be written next to the archive: %v", entries)
+	}
+	cleanup()
+	if _, err := os.Stat(temp); !os.IsNotExist(err) {
+		t.Fatal("cleanup must remove the stage")
+	}
+
+	staged, cleanup, err = StageIn(filepath.Join(scratch, "missing", "deeper"), file, hash, "windows", "amd64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	if filepath.Dir(filepath.Dir(staged)) != filepath.Clean(os.TempDir()) {
+		t.Fatalf("fallback %q is not under the system temp dir %q", staged, os.TempDir())
+	}
+}
+
+func TestRemoveStaleOnlyRemovesOldPrefixedDirectories(t *testing.T) {
+	dir := t.TempDir()
+	old := time.Now().Add(-48 * time.Hour)
+	paths := map[string]bool{ // 路徑 → 應保留
+		"0c-download-old": false, "0c-install-old": false, "0c-download-new": true, "keep-me": true,
+	}
+	for name := range paths {
+		if err := os.Mkdir(filepath.Join(dir, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "0c-install-file"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	paths["0c-install-file"] = true
+	for _, name := range []string{"0c-download-old", "0c-install-old", "keep-me", "0c-install-file"} {
+		if err := os.Chtimes(filepath.Join(dir, name), old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	RemoveStale(dir, 24*time.Hour, "0c-download-", "0c-install-")
+	for name, keep := range paths {
+		if _, err := os.Stat(filepath.Join(dir, name)); (err == nil) != keep {
+			t.Fatalf("%s kept=%v, want %v", name, err == nil, keep)
+		}
 	}
 }
 

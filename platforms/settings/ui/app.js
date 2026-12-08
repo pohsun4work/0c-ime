@@ -12,7 +12,7 @@
 
   const state = {
     info: null, status: null, settings: null, error: null,
-    busy: new Set(), checking: false, updating: null, repairAsk: false, exporting: false, summary: null,
+    busy: new Set(), checking: false, updating: null, modeBusy: false, repairAsk: false, exporting: false, summary: null,
   };
   let page = 'overview';
   let toastTimer = null;
@@ -41,6 +41,17 @@
     return node;
   }
   const clear = (node) => { while (node.firstChild) node.removeChild(node.firstChild); return node; };
+  // 8×14 的箭頭（結果列右邊的 ›、「回到搜尋結果」的 ‹）。CSP 不允許行內樣式，大小與顏色由屬性與 class 決定。
+  function chevron(d, width, height, cls) {
+    const SVG = 'http://www.w3.org/2000/svg';
+    const node = document.createElementNS(SVG, 'svg');
+    const attrs = { 'aria-hidden': 'true', width, height, viewBox: '0 0 8 14', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', class: cls };
+    for (const [key, value] of Object.entries(attrs)) if (value != null) node.setAttribute(key, String(value));
+    const path = document.createElementNS(SVG, 'path');
+    path.setAttribute('d', d);
+    node.append(path);
+    return node;
+  }
   const row = (left, right) => h('div', { class: 'row' }, left, right);
   const labelBlock = (label, desc, id) => h('div', {}, h('div', { class: 'label', id }, label), desc ? h('div', { class: 'desc' }, desc) : null);
 
@@ -92,7 +103,7 @@
   const MODEL_REASON = {
     missing_runtime: '（缺少系統元件：Visual C++ 執行階段）', timeout: '（模型載入逾時）', failed: '（模型程式無法啟動）',
   };
-  const updateMode = () => window.ZcUpdateMode(state.status?.mode);
+  const updateMode = () => window.ZcUpdateMode(state.status?.mode, !!state.status?.features?.update_mode);
   const REASON = {
     rollout: '分批發布還沒輪到這台電腦', no_asset: '沒有這個平台的安裝包',
     withdrawn: '該版本已撤回', failed: '該版本在這台電腦上檢查失敗過，已暫停',
@@ -102,7 +113,7 @@
     failed: '該版本檢查失敗，已暫停',
   };
   const BLOCKED = {
-    needs_consent: '等待你確認安裝', engine_busy: '正在組字，閒置時才會更新', needs_relogin: '重新登入後生效',
+    needs_consent: '等待你確認安裝', needs_download: '等你按「立即下載」', engine_busy: '正在組字，閒置時才會更新', needs_relogin: '重新登入後生效',
     install_failed: '安裝沒有完成', health_failed: '新版檢查失敗，已回復原版',
   };
   const VALUE = { neural: '神經選字', statistical: '統計引擎', off: '關閉', select: '僅供選字', auto: '自動修正（實驗）', vertical: '直排', grid: '多排', before: '游標前方', after: '游標後方' };
@@ -249,6 +260,35 @@
     }
   }
 
+  // 更新頁的「更新方式」下拉選單（#340）：0c-update mode auto|ask|manual -json，只改狀態檔，不連網。
+  const MODE_CHANGED = {
+    auto: '已改成自動更新。',
+    ask: '已改成下載後詢問：有新版本時會通知你，按「立即安裝」才更新。',
+    manual: '已改成手動更新：有新版本時會通知你，不會自己下載。',
+  };
+  async function setUpdateMode(mode) {
+    if (state.modeBusy || mode === state.status?.mode) return;
+    state.modeBusy = true;
+    render();
+    try {
+      const result = await invoke('set_update_mode', { mode });
+      if (!result.ok) toast('沒有改成：' + errorText(result.error), 'error');
+      else toast(MODE_CHANGED[mode] || '已改好。', 'ok');
+    } catch (error) {
+      toast('沒有改成：' + String(error), 'error');
+    } finally {
+      state.modeBusy = false;
+      await refresh();
+    }
+    // 處理中選單停用，焦點掉到頁面上；鍵盤操作的人接著在選單上繼續（同 changePairs）。
+    if (document.activeElement === document.body) {
+      const control = document.querySelector('[data-focus="update-mode"]');
+      if (control && !control.disabled) control.focus();
+    }
+  }
+  // 0.2.15 起的 0c-update 才接受 mode -json（status 的 features.update_mode）；舊版只顯示更新方式。
+  const updateModeSelect = () => !!(state.status?.features?.update_mode && typeof state.status.mode === 'string' && state.status.mode);
+
   let pollingStatus = false;
   async function pollUpdate() {
     if (document.hidden || pollingStatus || (page !== 'update' && !state.updating)) return;
@@ -359,11 +399,14 @@
     }
   }
 
+  // item.disabled：另一個設定讓這一項不起作用（不用 Shift 切換時的單按時限，#319），畫成不能改，開關畫成關閉（ZcSearch.shownValue）；
+  // 設定檔中的值不動，條件解除後照舊。
+  const { isToggle, shownValue, valueLabel, hintOf } = window.ZcSearch;
+
   function control(item, busy) {
     const values = item.values || [];
-    const toggle = values.length === 2 && values.includes('off');
-    // item.disabled：另一個設定讓這一項不起作用（不用 Shift 切換時的單按時限，#319），畫成不能改；設定檔中的值不動，條件解除後照舊。
-    const value = item.disabled && toggle ? 'off' : item.value;
+    const toggle = isToggle(item);
+    const value = shownValue(item);
     const disabled = !!(busy || item.disabled);
     const labelId = 'label-' + item.key;
     if (toggle) {
@@ -379,17 +422,27 @@
         h('input', {
           type: 'radio', name: item.key, value: v, checked: value === v, 'data-focus': item.key + ':' + v,
           onchange: () => change(item.key, v),
-        }), (item.value_labels && item.value_labels[v]) || VALUE[v] || v)));
+        }), valueLabel(item, v, VALUE))));
   }
 
   function itemRow(item, locked) {
     const name = h('span', {}, item.label || item.key);
     if (item.disabled && item.disabled_reason) name.append(h('span', { class: 'badge muted-badge' }, item.disabled_reason));
     else if (item.pending) name.append(h('span', { class: 'badge' }, '已儲存，尚未套用'));
+    const input = control(item, locked || state.busy.has(item.key));
+    const hint = hintLine(item, shownValue(item));
+    if (hint) input.setAttribute('aria-describedby', hint.id);
     return row(
       h('div', {}, h('div', { class: 'label', id: 'label-' + item.key }, name), item.description ? h('div', { class: 'desc' }, item.description) : null,
-        causeLink(item)),
-      control(item, locked || state.busy.has(item.key)));
+        hint, causeLink(item)),
+      input);
+  }
+
+  // 選項提示（#362）：多選一只顯示目前選中那個選項的提示（契約的 value_hints），換選項後跟著換；沒有提示的選項不顯示。
+  function hintLine(item, shown) {
+    const text = hintOf(item, shown);
+    if (!text) return null;
+    return h('div', { class: 'hint', id: 'hint-' + item.key }, h('strong', {}, valueLabel(item, shown, VALUE) + '：'), text);
   }
 
   // ---- 中英切換、選字、鍵盤與符號（#207） ----
@@ -404,19 +457,31 @@
     },
     candidates: {
       title: '選字', lead: '候選字怎麼排、怎麼選、重複按的注音要不要合併，以及要不要列出近音的字（模糊音）。',
+      // candidate-size（#396，候選字大小）也是候選窗的外觀，接在選字排列下面。
       // personal-learning（#297，記住我選的字詞）是個人偏好，排在選字項目最後、按鍵規則之前。
-      keys: ['selection', 'document-context', 'redundant-keys', 'candidate-cursor', 'advance-after-select', 'candidate-layout', 'page-size', 'selection-keys', 'esc-clear', 'personal-learning', 'candidate-tab', 'candidate-space', 'candidate-enter', 'candidate-navigation'],
+      keys: ['selection', 'document-context', 'redundant-keys', 'candidate-cursor', 'advance-after-select', 'candidate-layout', 'candidate-size', 'page-size', 'selection-keys', 'esc-clear', 'personal-learning', 'candidate-tab', 'candidate-space', 'candidate-enter', 'candidate-navigation'],
     },
     keyboard: {
       title: '鍵盤與符號', lead: '提交時補標點，以及 Shift＋空白、Shift＋Delete 的作用。',
       keys: ['punctuation', 'shift-space', 'shift-delete'],
     },
   };
+  // 四組模糊音合成一個開關時的說明（設定頁與搜尋結果共用）。
+  const FUZZY_DESCRIPTION = '候選多列出 ㄗ／ㄓ、ㄘ／ㄔ、ㄙ／ㄕ、ㄣ／ㄥ 的近音字，原音排在前面。';
   const pageTitle = (name) => (INPUT_PAGES[name] ? INPUT_PAGES[name].title : '輸入設定');
   function pageOfKey(key) {
     if (key.startsWith('fuzzy-')) return 'candidates';
     for (const [name, spec] of Object.entries(INPUT_PAGES)) if (spec.keys.includes(key)) return name;
     return 'candidates';
+  }
+
+  // 某一頁由上到下的設定項目（不含合成一個開關的四組模糊音）：設定頁照它畫，搜尋結果（#363）在同一頁裡也照它排。
+  function itemsOnPage(name, items) {
+    const spec = INPUT_PAGES[name];
+    if (!spec) return [];
+    const order = (item) => (spec.keys.includes(item.key) ? spec.keys.indexOf(item.key) : spec.keys.length);
+    return items.filter((item) => pageOfKey(item.key) === name && !item.key.startsWith('fuzzy-'))
+      .map((item, i) => [order(item), i, item]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([, , item]) => item);
   }
 
   // 停用的原因在另一頁時，說明要去哪裡改，按了就過去；原因在同一頁（單按時限就在中英切換鍵下面）不必另外寫。
@@ -448,9 +513,7 @@
     root.append(...fileNotices(settings));
     const locked = settings.file.read_only;
     const items = settings.items || [];
-    const order = (item) => (spec.keys.includes(item.key) ? spec.keys.indexOf(item.key) : spec.keys.length);
-    const rows = items.filter((item) => pageOfKey(item.key) === name && !item.key.startsWith('fuzzy-'))
-      .map((item, i) => [order(item), i, item]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([, , item]) => itemRow(item, locked));
+    const rows = itemsOnPage(name, items).map((item) => itemRow(item, locked));
     if (rows.length) root.append(h('div', { class: 'card' }, ...rows));
     const fuzzy = name === 'candidates' ? items.filter((item) => item.key.startsWith('fuzzy-')) : [];
     if (fuzzy.length) {
@@ -459,7 +522,7 @@
       if (fuzzy.some((item) => item.pending)) label.append(h('span', { class: 'badge' }, '已儲存，尚未套用'));
       root.append(h('div', { class: 'card' }, row(
         h('div', {}, h('div', { class: 'label', id: 'label-fuzzy' }, label),
-          h('div', { class: 'desc' }, '開啟時一起加入 ㄗ／ㄓ、ㄘ／ㄔ、ㄙ／ㄕ、ㄣ／ㄥ 的近音候選，原音仍排在前面')),
+          h('div', { class: 'desc' }, FUZZY_DESCRIPTION)),
         h('button', {
           type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(enabled), 'aria-labelledby': 'label-fuzzy',
           'data-focus': 'fuzzy', disabled: locked || fuzzy.some((item) => state.busy.has(item.key)),
@@ -485,7 +548,7 @@
       h('p', {}, summary.text),
       view.target && !op ? h('p', {}, view.stage === 'pending' && view.target.kind === 'shell' ? REOPEN_NOTE
         : view.stage === 'pending' ? '正在確認新版引擎是否可用。' : (view.stage === 'found' && !updateMode().background(status.paused_until) ? '可立即下載' : STAGE[view.stage] || ('進度：' + view.stage)) + '。') : null,
-      blocked && !op && view.stage !== 'pending' && !(view.stage === 'found' && ['needs_relogin', 'needs_consent'].includes(blocked.reason))
+      blocked && !op && view.stage !== 'pending' && !(view.stage === 'found' && ['needs_relogin', 'needs_consent', 'needs_download'].includes(blocked.reason))
         ? h('p', {}, blocked.detail || BLOCKED[blocked.reason] || '更新暫時受阻。') : null));
     if (op) {
       const downloading = ['downloading', 'retrying'].includes(op.phase);
@@ -501,38 +564,47 @@
       h('button', { type: 'button', class: 'secondary', disabled: state.checking || !!state.updating || !!op, 'data-focus': 'check', onclick: checkNow }, state.checking ? '檢查中…' : '檢查更新'),
       canDownload ? h('button', { type: 'button', class: 'primary', disabled: !!state.updating, 'data-focus': 'download', onclick: () => updateNow('download') }, state.updating === 'download' ? '下載中…' : op ? '立即加速下載' : '立即下載') : null,
       canInstall ? h('button', { type: 'button', class: 'primary', disabled: !!state.updating, 'data-focus': 'install', onclick: () => updateNow('install') }, state.updating === 'install' ? '安裝中…' : '立即安裝') : null));
+    const mode = updateMode();
+    const selectable = updateModeSelect();
+    if (selectable) {
+      // 三種更新方式（#340）：選到的那項底下一句說明。不認得的值（較新版本寫的）照實列出、不能選回。
+      const options = mode.options.map((o) => h('option', { value: o.value, selected: o.value === status.mode }, o.label));
+      if (!mode.known) options.push(h('option', { value: status.mode, selected: true, disabled: true }, mode.label));
+      root.append(h('div', { class: 'card' }, row(
+        h('div', {}, h('label', { class: 'label', id: 'label-update-mode', for: 'update-mode' }, '更新方式'),
+          h('div', { class: 'desc', id: 'update-mode-note' }, mode.note || '目前的更新方式是「' + mode.label + '」。')),
+        h('select', {
+          id: 'update-mode', class: 'update-mode', 'aria-labelledby': 'label-update-mode', 'aria-describedby': 'update-mode-note',
+          'data-focus': 'update-mode', disabled: state.modeBusy || !!state.updating || state.checking,
+          onchange: (event) => setUpdateMode(event.target.value),
+          onblur: () => { if (renderLater) setTimeout(render); },
+        }, ...options))));
+    }
     const facts = [
       ['上次檢查', fmtTime(view.last_check)],
       ['上次成功', fmtTime(view.last_success)],
     ];
-    // 手動檢查時排程不查詢（狀態檔留著的時間不算數）。
+    // 舊版 0c-update 的手動檢查排程不查詢（狀態檔留著的時間不算數）；#340 起手動更新也照排程查詢。
     if (updateMode().scheduled) facts.push(['下次排定檢查', fmtTime(view.next_check)]);
     if (view.check_failures) facts.push(['連續失敗', view.check_failures + ' 次（' + (view.error || '原因不明') + '）']);
     if (view.latest) facts.push(['索引最新版本', view.latest.version]);
     if (status.paused_until) facts.push(['暫停到', fmtTime(status.paused_until)]);
-    const mode = updateMode();
-    facts.push(['更新方式', mode.label]);
+    // 有下拉選單時它就說明了目前的方式；舊版 0c-update（沒有 features.update_mode）照舊列出方式與說明。
+    if (!selectable) facts.push(['更新方式', mode.label]);
     root.append(h('h2', {}, '詳細資訊'), h('div', { class: 'card' }, h('dl', { class: 'facts' }, ...facts.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]))));
-    if (mode.note) root.append(h('p', { class: 'muted', id: 'update-mode-note' }, mode.note));
-    // 「自動」的說明已經寫了裝好不必登出，其他方式才在這裡補。
-    const elevation = '，可能要求系統管理員確認' + (/重新開啟/.test(mode.note) ? '' : '；裝好不必登出，已經開著的應用程式要重新開啟才會換成新版');
-    root.append(h('p', { class: 'muted' }, '「檢查更新」查詢新版；「立即下載」現在下載並核對套件。完成後可按「立即安裝」' + elevation + '。'));
+    if (!selectable && mode.note) root.append(h('p', { class: 'muted', id: 'update-mode-note' }, mode.label + '：' + mode.note));
+    root.append(h('p', { class: 'muted' }, '安裝時可能要求系統管理員確認；已經開著的應用程式要重新開啟才會換成新版。'));
   }
-
-  // 設定視窗不開外部網址（main.rs 的 local_origin），所以信箱只寫成文字，點一下整段選取方便複製（#152）。
-  const SUPPORT_EMAIL = 'code@biggo.vip';
-  const email = () => h('strong', { class: 'email' }, SUPPORT_EMAIL);
 
   function troubleshoot(root) {
     root.append(h('h1', {}, '問題排解'),
-      h('p', { class: 'lead' }, '遇到問題，寫信到 ', email(), '，描述發生了什麼（在哪個程式、打了什麼、結果怎樣），並附上這裡匯出的檔案。'));
+      h('p', { class: 'lead' }, '遇到問題時匯出狀態摘要，回報時附上這個檔案，並描述發生了什麼（在哪個程式、打了什麼、結果怎樣）。'));
     root.append(h('div', { class: 'card' }, h('div', { class: 'row' },
-      labelBlock('匯出狀態摘要', '包含版本、平台、引擎與設定的狀態、更新狀態。不含你輸入的文字、個人詞庫與使用者名稱。'),
+      labelBlock('匯出狀態摘要', '內容是版本、平台、設定與更新狀態；不含你打的字、個人詞庫和使用者名稱。'),
       h('button', { type: 'button', class: 'primary', disabled: state.exporting, 'data-focus': 'export', onclick: exportSummary }, state.exporting ? '匯出中…' : '匯出'))));
     if (state.summary) {
       root.append(h('div', { class: 'notice info' },
-        h('p', {}, '已匯出到：'), h('p', {}, h('code', {}, state.summary)),
-        h('p', {}, '寫信到 ', email(), '，附上這個檔案，並描述發生了什麼。')));
+        h('p', {}, '已匯出到：'), h('p', {}, h('code', {}, state.summary))));
     }
     root.append(h('h2', {}, '命令列'),
       h('p', { class: 'muted' }, '設定程式打不開、或你偏好終端機時，同樣的設定可以這樣查看與修改：'),
@@ -563,27 +635,422 @@
     vocab.render(root);
   }
 
+  // ---- 搜尋（#363） ----
+  // 側邊欄最上面的搜尋框打字就找設定；有字時右邊換成結果頁（蓋在目前的頁面上，page 不變，所以清除搜尋就回到原本那一頁）。
+  // 比對、分組與標示在 search.js（ZcSearch，不碰畫面）；這裡是要搜哪些東西、結果頁怎麼畫、鍵盤怎麼操作。
+  // 資料只用已經讀到的 settings／status，搜尋不呼叫後端。
+  //   query：搜尋框裡的字。open：結果頁是否蓋在頁面上。back：頁首上方是否有「回到搜尋結果」（從結果跳過來時）。
+  //   index：選取的是第幾個結果；fresh：查詢剛變，下一次畫結果時重新挑預設選取的那一筆（第一筆沒有停用的）。
+  //   hit：跳過去之後要標出的那一項。focus：進搜尋框之前焦點在哪裡（Esc 還回去）。
+  const find = { query: '', open: false, back: false, index: 0, fresh: false, results: [], scroll: 0, focus: null, hit: null, hitTimer: null, heading: null, composing: false, dom: null, titles: {} };
+  const SEARCH_SUGGESTIONS = ['候選', '標點', 'Shift', '模糊音', '英文', '字體', '更新'];
+  const HIT_MS = 2500; // 標出那一項多久
+  const HIT_FADE_MS = 600; // 淡掉的時間（app.css 的 .row.search-hit 的 transition）
+  // 沒有設定項的頁面，頁面本身是一筆結果：名稱、一句話，加上幾個使用者會打的詞。這幾頁的文字本來就寫在畫面這一側，
+  // 所以關鍵字也放這裡；設定項的關鍵字由 0c-update 的契約（keywords）提供。
+  const PAGE_ENTRIES = {
+    overview: { description: '已安裝的版本、輸入引擎與更新的狀態。', keywords: ['首頁', '概況', '狀況'] },
+    vocab: { description: '加進來的人名、術語打得出來，也看得到靈犀自己學到了什麼。', keywords: ['加詞', '詞庫', '片語', '學到的', '匯入匯出', '清除學習紀錄'] },
+    models: { description: '神經選字與補標點使用的模型。', keywords: ['AI', 'Hugging Face'] },
+    update: { description: '檢查有沒有新版，下載並安裝。', keywords: ['版本', '自動更新', '升級'] },
+    troubleshoot: { description: '匯出狀態摘要，回報問題。', keywords: ['客服', '故障', '命令列'] },
+    about: { description: '設定程式與輸入法的版本、平台與設定檔的位置。', keywords: ['資訊', 'About'] },
+  };
+  // 三個設定頁（中英切換、選字、鍵盤與符號）本身也是一筆結果，排在那一頁的分組最前面，前往就是切到那一頁。
+  // 只比對頁名：頁首那一句（note）只顯示、不比對，不然搜「標點」「候選」這類的字每次都多出一筆。
+  const SETTINGS_PAGE_NOTES = { mode: INPUT_PAGES.mode.lead, candidates: INPUT_PAGES.candidates.lead, keyboard: INPUT_PAGES.keyboard.lead };
+  const searchInput = () => document.getElementById('search-input');
+  const mainPane = () => document.querySelector('main');
+  const reducedMotion = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+  // 所有搜得到的東西，照側邊欄的頁面順序、每一頁由上到下的順序。
+  function searchEntries() {
+    const items = state.settings?.items || [];
+    const out = [];
+    for (const name of PAGES) {
+      if (name === 'vocab' && !vocabEnabled()) continue;
+      const spec = PAGE_ENTRIES[name];
+      const note = SETTINGS_PAGE_NOTES[name];
+      if (spec || note) {
+        out.push({ id: 'page:' + name, kind: 'page', page: name, label: find.titles[name] || name, description: spec ? spec.description : '', note: note || '',
+          keywords: spec ? spec.keywords : [], options: [], value: '' });
+      }
+      for (const item of itemsOnPage(name, items)) out.push(window.ZcSearch.itemEntry(item, name, VALUE));
+      const fuzzy = name === 'candidates' ? items.filter((item) => item.key.startsWith('fuzzy-')) : [];
+      if (fuzzy.length) {
+        // 四組模糊音在「選字」頁合成一個開關，搜尋也只列一筆；四組的關鍵字合在一起。
+        const keywords = [];
+        for (const item of fuzzy) for (const word of (Array.isArray(item.keywords) ? item.keywords : [])) if (typeof word === 'string' && word && !keywords.includes(word)) keywords.push(word);
+        out.push({ id: 'fuzzy', kind: 'item', page: name, key: 'fuzzy', label: '模糊音', description: FUZZY_DESCRIPTION, options: [], keywords,
+          value: fuzzy.some((item) => item.value !== 'off') ? '開啟' : '關閉', disabled: false, reason: '' });
+      }
+      if (name === 'update' && updateModeSelect()) {
+        // 更新頁的「更新方式」下拉選單不是 settings 的項目（0c-update mode），照一般項目列出：選項是三種方式，提示是各自的說明。
+        const current = updateMode();
+        out.push({ id: 'update-mode', kind: 'item', page: name, key: 'update-mode', label: '更新方式',
+          description: current.note || '目前的更新方式是「' + current.label + '」。',
+          options: current.options.map((option) => ({ value: option.value, name: option.label, label: option.label,
+            hint: option.value === state.status.mode ? '' : window.ZcUpdateMode(option.value).note })),
+          keywords: [], value: current.label, disabled: false, reason: '' });
+      }
+    }
+    return out;
+  }
+
+  // 結果頁的骨架只建一次：報讀筆數的那一行（aria-live）要是同一個節點，換掉就不會唸。
+  function searchDom() {
+    if (find.dom) return find.dom;
+    const kbd = (text) => h('kbd', {}, text);
+    const dom = {
+      section: document.getElementById('page-search'),
+      title: h('h1', { id: 'search-title' }),
+      count: h('p', { class: 'lead', id: 'search-count', role: 'status', 'aria-live': 'polite' }),
+      list: h('div', { id: 'search-results', role: 'listbox', 'aria-labelledby': 'search-title' }),
+      empty: h('div', { class: 'card search-empty', hidden: true },
+        h('div', {}, h('div', { class: 'search-empty-title' }, '換個說法試試'),
+          h('div', { class: 'search-chips' }, ...SEARCH_SUGGESTIONS.map((word) => h('button', {
+            type: 'button', class: 'search-chip', 'data-suggest': word, onclick: () => setQuery(word),
+          }, word))))),
+      keys: h('div', { class: 'search-keys' }),
+      keysFull: [h('span', {}, kbd('↑'), ' ', kbd('↓'), ' 選擇'), h('span', {}, kbd('Enter'), ' 前往'), h('span', {}, kbd('Esc'), ' 清除，回到原本那一頁')],
+      keysEmpty: [h('span', {}, kbd('Esc'), ' 清除，回到原本那一頁')],
+    };
+    dom.section.append(dom.title, dom.count, dom.list, dom.empty, dom.keys);
+    find.dom = dom;
+    return dom;
+  }
+
+  // 命中的字包成 <mark>。
+  const marked = (text, words) => window.ZcSearch.pieces(text, words).map((piece) => (piece.hit ? h('mark', {}, piece.text) : piece.text));
+  const joined = (parts) => parts.flatMap((part, i) => (i ? ['、', ...part] : part));
+
+  function resultRow(result, index, words) {
+    const { entry, match } = result;
+    const name = h('span', { class: 'result-name' }, marked(entry.label, words));
+    if (entry.reason) name.append(' ', h('span', { class: 'result-reason' }, entry.reason));
+    const lines = [];
+    if (entry.description) lines.push(h('span', { class: 'result-line' }, marked(entry.description, words)));
+    else if (entry.note) lines.push(h('span', { class: 'result-line', 'data-line': 'note' }, entry.note)); // 設定頁的頁首那一句：只顯示，不比對也不標
+    if (match.options.length) lines.push(h('span', { class: 'result-line', 'data-line': 'options' }, '選項：', joined(match.options.map((option) => marked(option.name, words)))));
+    for (const option of match.hints) lines.push(h('span', { class: 'result-line', 'data-line': 'hint' }, '選項「' + option.name + '」：', marked(option.hint, words)));
+    if (match.keywords.length) lines.push(h('span', { class: 'result-line', 'data-line': 'keywords' }, '也可以找：', joined(match.keywords.map((word) => marked(word, words)))));
+    return h('div', {
+      class: 'result' + (entry.disabled ? ' is-disabled' : ''), role: 'option', id: 'search-result-' + index, 'data-result': entry.id,
+      'aria-selected': String(index === find.index), onclick: () => go(index),
+    }, h('span', { class: 'result-text' }, name, lines),
+    // 值的小標籤；報讀軟體唸成「目前：開啟」，跟前面的說明分得開。
+    entry.value ? h('span', { class: 'result-value' }, h('span', { class: 'sr-only' }, '目前：'), entry.value) : null,
+    chevron('M1 1l6 6-6 6', 8, 14, 'result-go'));
+  }
+
+  function setText(node, text) { if (node.textContent !== text) node.textContent = text; }
+
+  function renderResults(found) {
+    const dom = searchDom();
+    const count = found.results.length;
+    find.results = found.results;
+    if (find.fresh) find.index = window.ZcSearch.firstEnabled(found.results);
+    else find.index = count ? Math.min(Math.max(find.index, 0), count - 1) : -1;
+    find.fresh = false;
+    setText(dom.title, '搜尋「' + find.query.trim() + '」');
+    setText(dom.count, count ? '找到 ' + count + ' 個設定。' : '沒有符合的設定。');
+    // 內容沒變就不重建清單：背景更新（更新頁每秒一次）換掉節點的話，滑鼠按下到放開之間那一列不見了，會點不到。
+    const signature = JSON.stringify([found.terms, found.results.map(({ entry, match }) => [entry.id, entry.label, entry.description, entry.value, entry.reason, match])]);
+    if (signature !== dom.signature) {
+      dom.signature = signature;
+      clear(dom.list);
+      let index = 0;
+      for (const group of found.groups) {
+        const id = 'search-group-' + group.page;
+        dom.list.append(h('div', { role: 'group', 'aria-labelledby': id },
+          h('div', { class: 'search-group', id, role: 'presentation' }, find.titles[group.page] || group.page),
+          h('div', { class: 'card search-card', role: 'presentation' }, ...group.results.map((result) => resultRow(result, index++, found.terms)))));
+      }
+    } else {
+      for (const node of dom.list.querySelectorAll('[role="option"]')) node.setAttribute('aria-selected', String(node.id === 'search-result-' + find.index));
+    }
+    dom.list.hidden = !count;
+    dom.empty.hidden = !!count;
+    const keys = count ? dom.keysFull : dom.keysEmpty;
+    if (dom.keys.firstChild !== keys[0]) clear(dom.keys).append(...keys);
+    const input = searchInput();
+    if (count) input.setAttribute('aria-activedescendant', 'search-result-' + find.index);
+    else input.removeAttribute('aria-activedescendant');
+  }
+
+  // 側邊欄：搜尋中各頁旁標出命中的筆數，沒命中的頁面變淡；count 為 null 表示不在搜尋。
+  function navBadge(button, count) {
+    let badge = button.querySelector('.nav-count');
+    if (!count) { if (badge) badge.remove(); } else {
+      if (!badge) { badge = h('span', { class: 'nav-count' }, h('span', { 'aria-hidden': 'true' }), h('span', { class: 'sr-only' })); button.append(badge); }
+      setText(badge.firstChild, String(count));
+      setText(badge.lastChild, '，' + count + ' 個符合');
+    }
+    button.classList.toggle('nav-dim', count === 0);
+  }
+
+  // 頁首上方的「回到「…」的搜尋結果」：從結果跳到某一頁之後才有，換頁或清除搜尋就消失。
+  function renderBack() {
+    const node = document.getElementById('search-back');
+    const shown = !find.open && find.back && !!find.query.trim();
+    node.hidden = !shown;
+    const text = '回到「' + find.query.trim() + '」的搜尋結果';
+    if (shown && node.dataset.text !== text) {
+      node.dataset.text = text;
+      clear(node).append(chevron('M7 1L1 7l6 6', 7, 12), text);
+    }
+  }
+
+  function syncSearchBox() {
+    const input = searchInput();
+    const has = input.value !== '';
+    input.parentElement.classList.toggle('has-query', has);
+    document.getElementById('search-clear').hidden = !has;
+  }
+
+  // 顯示結果頁。記下原本那一頁捲到哪裡，清除搜尋時還原。
+  function openSearch() {
+    if (find.open || !find.query.trim()) return;
+    const main = mainPane();
+    find.scroll = main.scrollTop;
+    find.open = true;
+    find.back = false;
+    find.heading = null;
+    clearHit();
+    render();
+    main.scrollTop = 0;
+    selectResult(find.index);
+  }
+
+  function closeSearch() {
+    if (!find.open) return;
+    find.open = false;
+    render();
+    mainPane().scrollTop = find.scroll;
+  }
+
+  // 搜尋框的內容變了（打字、貼上、刪除）。輸入法組字中先不搜，組完（compositionend）再搜：不然注音打到一半就會閃出「沒有符合的設定」。
+  function onSearchInput() {
+    if (find.composing) return;
+    find.query = searchInput().value;
+    syncSearchBox();
+    if (!find.query.trim()) {
+      find.back = false;
+      if (find.open) closeSearch(); else render();
+      return;
+    }
+    find.index = 0;
+    find.fresh = true;
+    if (!find.open) { openSearch(); return; }
+    render();
+    mainPane().scrollTop = 0;
+    selectResult(find.index);
+  }
+
+  // 直接搜某個詞（找不到時的建議關鍵字）。
+  function setQuery(word) {
+    const input = searchInput();
+    input.value = word;
+    find.composing = false;
+    input.focus();
+    onSearchInput();
+  }
+
+  function clearSearch() {
+    searchInput().value = '';
+    find.composing = false;
+    onSearchInput();
+  }
+
+  // ↑↓ 只換選取的那一列，不重畫整頁。
+  function selectResult(index) {
+    if (!find.open || !find.results.length) return;
+    find.index = Math.min(Math.max(index, 0), find.results.length - 1);
+    const dom = searchDom();
+    for (const node of dom.list.querySelectorAll('[role="option"]')) node.setAttribute('aria-selected', String(node.id === 'search-result-' + find.index));
+    searchInput().setAttribute('aria-activedescendant', 'search-result-' + find.index);
+    const node = document.getElementById('search-result-' + find.index);
+    if (!node) return;
+    // 第一個結果連同上面的標題一起露出來。
+    if (find.index === 0) mainPane().scrollTop = 0; else node.scrollIntoView({ block: 'nearest' });
+  }
+
+  // 搜尋框有焦點時的按鍵：↑↓ 移動選取、Enter 前往、Esc 清除（已經是空的就把焦點還給原本的位置）。
+  // 輸入法組字中這些鍵是輸入法的（選字、送出、取消），不處理。其他按鍵都不碰。
+  function onSearchKey(event) {
+    if (event.isComposing || event.keyCode === 229 || find.composing || event.altKey || event.ctrlKey || event.metaKey) return;
+    if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && !event.shiftKey) {
+      if (!find.open) return;
+      event.preventDefault();
+      selectResult(window.ZcSearch.step(find.index, event.key === 'ArrowDown' ? 1 : -1, find.results.length));
+    } else if (event.key === 'Enter') {
+      if (!find.open || !find.results.length) return;
+      event.preventDefault();
+      go(find.index);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      if (searchInput().value !== '') clearSearch(); else returnFocus();
+    }
+  }
+
+  // Ctrl＋F：聚焦搜尋框並全選。記下原本的焦點，Esc 還回去。
+  function focusSearch() {
+    const input = searchInput();
+    const active = document.activeElement;
+    if (active && active !== input && active !== document.body) find.focus = { node: active, key: active.dataset ? active.dataset.focus || null : null };
+    input.focus();
+    input.select();
+  }
+
+  function returnFocus() {
+    const before = find.focus;
+    find.focus = null;
+    const usable = (node) => node && node.isConnected && !node.disabled && node.getClientRects().length > 0;
+    let node = before && usable(before.node) ? before.node : null;
+    if (!node && before && before.key) node = Array.from(document.querySelectorAll('[data-focus]')).find((other) => other.dataset.focus === before.key && usable(other));
+    if (node) node.focus(); else searchInput().blur();
+  }
+
+  // 結果對應到頁面上的哪一列、哪個控制項。
+  function hitTarget(hit) {
+    const section = document.getElementById('page-' + hit.page);
+    if (!section || hit.kind !== 'item') return {};
+    const key = hit.key;
+    const control = section.querySelector('input[name="' + CSS.escape(key) + '"]:checked') || section.querySelector('input[name="' + CSS.escape(key) + '"]') ||
+      Array.from(section.querySelectorAll('[data-focus]')).find((node) => node.dataset.focus === key);
+    const label = document.getElementById('label-' + key);
+    const row = (control && control.closest('.row')) || (label && section.contains(label) ? label.closest('.row') : null);
+    return { row, control };
+  }
+
+  function clearHit() {
+    clearTimeout(find.hitTimer);
+    find.hit = null;
+    document.querySelectorAll('.search-hit').forEach((node) => node.classList.remove('search-hit', 'search-hit-fade'));
+  }
+
+  // 重畫之後把標示加回去（每次重畫那一列都是新的節點）。fading 之後是淡掉的階段。
+  function applyHit() {
+    const hit = find.hit;
+    if (!hit || find.open || hit.page !== page) return;
+    const { row } = hitTarget(hit);
+    if (!row) return;
+    row.classList.add('search-hit');
+    row.classList.toggle('search-hit-fade', !!hit.fading);
+  }
+
+  // 前往某個結果：切到那一頁、捲到那一項並標出來（約 2.5 秒後淡掉），焦點移到它的控制項，鍵盤可以直接改。
+  function go(index) {
+    const result = find.results[index];
+    if (!result) return;
+    const entry = result.entry;
+    clearHit();
+    find.index = index;
+    find.open = false;
+    find.back = true;
+    find.heading = entry.kind === 'page' ? entry.page : null;
+    find.hit = entry.kind === 'item' ? { kind: 'item', page: entry.page, key: entry.key, fading: false } : null;
+    page = entry.page;
+    if (page === 'overview' && vocabEnabled()) vocab.refreshOverview().then(() => { if (page === 'overview') render(); });
+    if (page === 'models') models.refresh().then(() => { if (page === 'models') render(); });
+    const main = mainPane();
+    main.scrollTop = 0;
+    render();
+    const section = document.getElementById('page-' + page);
+    const { row, control } = find.hit ? hitTarget(find.hit) : {};
+    if (row) {
+      // 這一項本來就在畫面裡就不捲（頁首與「回到搜尋結果」留在原位）；在下面看不到的才捲到中間。
+      const box = row.getBoundingClientRect();
+      const view = main.getBoundingClientRect();
+      if (box.top < view.top + 56 || box.bottom > view.bottom - 16) row.scrollIntoView({ block: 'center' });
+    }
+    // 停用的項目沒有能按的控制項：有「到某頁修改」的連結就給它，否則把焦點放在那一列上（報讀軟體會唸出名稱與原因）。
+    let target = control && !control.matches(':disabled') ? control : null;
+    if (!target && row) target = row.querySelector('button.link.goto');
+    if (!target && row) { row.tabIndex = -1; target = row; }
+    if (!target) target = section.querySelector('h1[tabindex]');
+    if (target) target.focus({ preventScroll: true }); else searchInput().blur();
+    if (find.hit) {
+      const hit = find.hit;
+      find.hitTimer = setTimeout(() => {
+        if (find.hit !== hit) return;
+        // 減少動態效果：不做漸變，時間到直接移除。
+        if (reducedMotion()) { clearHit(); return; }
+        hit.fading = true;
+        applyHit();
+        find.hitTimer = setTimeout(() => { if (find.hit === hit) clearHit(); }, HIT_FADE_MS);
+      }, HIT_MS);
+    }
+  }
+
+  function initSearch() {
+    const input = searchInput();
+    document.querySelectorAll('.nav').forEach((button) => { find.titles[button.dataset.page] = button.textContent; });
+    input.maxLength = 60;
+    input.addEventListener('input', onSearchInput);
+    input.addEventListener('compositionstart', () => { find.composing = true; });
+    input.addEventListener('compositionend', () => { find.composing = false; onSearchInput(); });
+    input.addEventListener('keydown', onSearchKey);
+    // 回到搜尋框（點它、Tab、Ctrl＋F）而且裡面有字：回到結果頁。焦點從頁面上的控制項來時記下來，Esc 還回去。
+    input.addEventListener('focus', (event) => {
+      const from = event.relatedTarget;
+      if (from && from !== input && from.id !== 'search-back' && !input.parentElement.contains(from)) find.focus = { node: from, key: from.dataset ? from.dataset.focus || null : null };
+      openSearch();
+    });
+    document.getElementById('search-clear').addEventListener('click', () => { clearSearch(); input.focus(); });
+    document.getElementById('search-back').addEventListener('click', () => { input.focus(); input.select(); });
+    // 只攔 Ctrl＋F，其他鍵都不在這裡處理，「我的詞彙」等輸入框的按鍵照舊。
+    document.addEventListener('keydown', (event) => {
+      if (event.isComposing || event.altKey || event.shiftKey) return;
+      // 輸入法開著時 key 可能不是字母（注音符號、Process）：這時看實體鍵位。
+      const key = event.key || '';
+      const letter = key.length === 1 && /[a-z]/i.test(key) ? key.toLowerCase() : (event.code === 'KeyF' ? 'f' : '');
+      if (letter !== 'f' || !event.ctrlKey || event.metaKey) return;
+      event.preventDefault();
+      focusSearch();
+    });
+  }
+
   const RENDER = {
     overview, vocab: vocabPage, models: (root) => models.render(root), update, troubleshoot, about,
     mode: (root) => settingsPage('mode', root), candidates: (root) => settingsPage('candidates', root), keyboard: (root) => settingsPage('keyboard', root),
   };
 
+  // 更新頁每秒重畫（pollUpdate）；「更新方式」下拉選單（#340）有焦點時重畫會換掉正在打開的選單，所以先不畫，
+  // 離開選單（blur）時補畫。改方式時（modeBusy）照常畫。
+  let renderLater = false;
+  const holdingUpdateMode = () => page === 'update' && !state.modeBusy && document.activeElement?.dataset?.focus === 'update-mode';
   function render() {
+    if (holdingUpdateMode()) { renderLater = true; return; }
+    renderLater = false;
     const main = document.querySelector('main');
+    // 搜尋中（#363）：結果頁蓋在目前的頁面上，頁面本身先不畫；側邊欄沒有「目前頁面」，改標各頁命中的筆數。
+    const found = find.open ? window.ZcSearch.search(searchEntries(), find.query, PAGES) : null;
     const scroll = { top: main.scrollTop, left: main.scrollLeft };
     const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.focus : null;
     const vocabOn = vocabEnabled();
     if (page === 'vocab' && vocabOn === false) { page = 'overview'; vocab.setActive(false); }
     document.querySelectorAll('.nav').forEach((button) => {
       if (button.dataset.page === 'vocab') button.hidden = !vocabOn;
-      if (button.dataset.page === page) button.setAttribute('aria-current', 'page');
+      if (!found && button.dataset.page === page) button.setAttribute('aria-current', 'page');
       else button.removeAttribute('aria-current');
+      navBadge(button, found ? found.counts[button.dataset.page] || 0 : null);
     });
     for (const name of PAGES) {
       const section = document.getElementById('page-' + name);
-      section.hidden = name !== page;
-      if (name === page) RENDER[name](name === 'vocab' ? section : clear(section));
+      section.hidden = !!found || name !== page;
+      if (!found && name === page) {
+        RENDER[name](name === 'vocab' ? section : clear(section));
+        // 從搜尋結果跳到一整頁時，焦點放在頁首標題上（go()）；背景重畫後還原焦點要找得到它。
+        const heading = find.heading === name ? section.querySelector('h1') : null;
+        if (heading) { heading.tabIndex = -1; heading.dataset.focus = 'heading'; }
+      }
     }
+    document.getElementById('page-search').hidden = !found;
+    main.classList.toggle('searching', !!found);
+    if (found) renderResults(found);
+    renderBack();
+    applyHit();
     if (page === 'vocab' && vocabOn && !vocabActive) { vocabActive = true; vocab.setActive(true); }
     else if (page !== 'vocab' && vocabActive) { vocabActive = false; vocab.setActive(false); }
     // 背景更新（每 15 秒、視窗重新取得焦點）會重建控制項。區段暫時清空時被歸零的捲動位置要還原，
@@ -599,6 +1066,11 @@
   let vocabActive = false;
   function show(name) {
     const next = pageName(name);
+    // 換頁（側邊欄、頁面上的連結、外部的 --page）就離開搜尋結果；搜尋框裡的字留著，回到搜尋框就回到結果頁（#363）。
+    if (find.open) { find.open = false; document.querySelector('main').scrollTop = 0; }
+    find.back = false;
+    find.heading = null;
+    clearHit();
     if (next !== page) document.querySelector('main').scrollTop = 0;
     page = next;
     if (page === 'overview' && vocabEnabled()) vocab.refreshOverview().then(() => { if (page === 'overview') render(); });
@@ -621,6 +1093,7 @@
     });
     models = window.ZcModels({ h, invoke, toast, copyText, modelLabel, render });
     document.querySelectorAll('.nav').forEach((button) => button.addEventListener('click', () => show(button.dataset.page)));
+    initSearch();
     try { state.info = await invoke('app_info'); } catch (_) { /* 關於頁顯示未知 */ }
     // 要開的頁面由網址參數帶進來（?page=update）；舊的 input 導到中英切換，不認得的開總覽。
     page = pageName(new URLSearchParams(window.location.search).get('page'));

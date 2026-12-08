@@ -14,8 +14,10 @@ import (
 // schedule repair：缺少時重建一次；重建後 repairWindow 內又被移除，表示同一個檔案會再被隔離，停止重建並通知使用者。
 const repairWindow = 7 * 24 * time.Hour
 
-// AntivirusHelpURL 是防毒軟體誤判的說明頁（內容來源 docs/antivirus.md）。
-const AntivirusHelpURL = "https://0c.biggo.com/help/antivirus/"
+// antivirusHelp 是更新程式一再被防毒軟體移除時的處理方式。
+func antivirusHelp(base string) string {
+	return "把 " + stableUpdater(base) + " 加入防毒軟體的排除清單，再重新安裝靈犀注音"
+}
 
 const (
 	problemUpdaterMissing  = "updater_missing"
@@ -157,7 +159,7 @@ func repairUpdater(base string, report bool, h repairHooks) error {
 	}
 	if !notified.IsZero() {
 		n := autoupdate.Notice{Title: "靈犀注音的自動更新已停止",
-			Body: problemText(problem) + "，可能是防毒軟體誤判。輸入法仍可正常使用，但不會再自動更新。處理方式：" + AntivirusHelpURL}
+			Body: problemText(problem) + "，可能是防毒軟體誤判。輸入法仍可正常使用，但不會再自動更新。處理方式：" + antivirusHelp(base)}
 		if h.notify(n) != nil {
 			_, err = autoupdate.EditState(base, func(s *autoupdate.State) error {
 				if s.UpdaterNotified.Equal(notified) {
@@ -170,7 +172,7 @@ func repairUpdater(base string, report bool, h repairHooks) error {
 			}
 		}
 	}
-	return fmt.Errorf("自動更新已停止：%s（說明：%s）", problemText(problem), AntivirusHelpURL)
+	return fmt.Errorf("自動更新已停止：%s（處理方式：%s）", problemText(problem), antivirusHelp(base))
 }
 
 // lastRefresh 回傳最近一筆換新紀錄的「種類\t說明」；沒有時為空字串。

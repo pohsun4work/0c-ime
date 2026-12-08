@@ -172,6 +172,7 @@ type Session struct {
 	predictedLeft      string   // predictions 接在哪個前詞之後；開頭詞是句首
 	neuralLeft         string   // 外殼確認後的自身提交文字（最多 rerank.MaxContextRunes 字），只給宣告需要前文的評分器
 	pendingNeural      string
+	digitLeft          bool                   // 游標前一個字是阿拉伯數字（#337，digit_before.go）；只在記憶體
 	rerankCache        map[string]rerankEntry // 分段神經決策快取；提交／取消時清空
 	rerankMemo         map[int]segMemo        // 段級輸入摘要：輸入全同的段整段跳過（含 N-best）；提交／取消時清空
 	rerankMemoHits     int                    // rerankMemo 命中次數，只給測試確認打字時真的命中
@@ -299,6 +300,9 @@ func (s *Session) Handle(r proto.Request) proto.Snapshot {
 			s.cand = nil // 不讓已開啟的個人英文候選、最近用過的表情跨入保護狀態。
 		}
 	}
+	if r.DigitBefore != nil && !s.composing() {
+		s.digitLeft = *r.DigitBefore // 外殼讀到的游標前一個字（#337）；組字中游標前是組字，不看
+	}
 	s.model.SyncTime()
 	if r.Type != proto.Key {
 		s.mark = nil // 加詞的標示只跟著按鍵；滑鼠移動游標、切換模式等都取消
@@ -397,7 +401,9 @@ func (s *Session) Handle(r proto.Request) proto.Snapshot {
 		notices = append(notices, "已撤銷與「"+r.Word+"」有關的學習")
 	case proto.Pause:
 		s.paused = r.On
-		if r.On && s.englishWord {
+		if r.On && s.englishWord && len(s.syls) > 0 {
+			s.endEnglishInComposition() // 接在中文組字裡的英文字（#372）：變成一般文字，組字留著
+		} else if r.On && s.englishWord {
 			commit = s.commit()
 		}
 	case proto.Toggle, proto.Mode:
@@ -412,6 +418,7 @@ func (s *Session) Handle(r proto.Request) proto.Snapshot {
 	if r.Type == proto.Toggle || r.Type == proto.Mode || !handled && r.Type == proto.Key {
 		s.clearDocumentContext()
 	}
+	s.noteDigitBefore(r, !handled && (r.Type == proto.Key || r.Type == proto.Backspace))
 	if s.paletteCommit {
 		s.paletteCommit = false
 		s.refresh()
@@ -420,8 +427,10 @@ func (s *Session) Handle(r proto.Request) proto.Snapshot {
 	}
 	s.refresh()
 	// 保護狀態／前文確認／撤銷可以在候選窗仍開啟時變更；不能留下過期的個人或關聯標示。
+	// 重算照開候選時（openAt）的順序：candidateLabels 之後再標鄰鍵修正（corrected）（#361）。
 	if s.cand != nil && !s.cand.mixed && (r.Private || r.Type == proto.Pause || r.Type == proto.Context || r.Type == proto.Forget) {
 		s.cand.labels = s.candidateLabels(s.cand)
+		s.labelSpatial(s.cand.start)
 	}
 	s.rev++
 	s.refreshEnglishCandidates()
@@ -532,8 +541,9 @@ func (s *Session) key(k string) (handled bool, commit string) {
 	if s.english && !s.composing() {
 		return false, ""
 	}
-	// 英文模式的空白、標點與數字都按原樣插入，不開候選或解讀成注音。
-	if s.english {
+	// 英文模式的空白、標點與數字都按原樣插入，不開候選或解讀成注音。候選開著時（組字中按 ↓ 開的，#369）
+	// 照候選的規則走：數字、空白、Enter 選字，Esc 關閉；選完再打的字照舊接在組字裡。
+	if s.english && s.cand == nil {
 		if runes := []rune(k); len(runes) == 1 && unicode.IsPrint(runes[0]) {
 			s.insertPendingLiteral()
 			s.insertLiteral(k)
@@ -723,9 +733,8 @@ func (s *Session) key(k string) (handled bool, commit string) {
 		}
 		return true, ""
 	case proto.KeyDown:
-		if s.english {
-			return false, ""
-		}
+		// 英文模式保留的組字一樣按 ↓ 回頭選字（#369，同新酷音）；以前交給應用程式，宿主游標離開組字區、選不了字。
+		// 沒有組字時英文模式在上面就交還應用程式了。
 		if !s.composing() {
 			return false, ""
 		}
@@ -1049,6 +1058,8 @@ func (s *Session) signature() string {
 	b.WriteString(strconv.Quote(s.contextLeft(0)))
 	b.WriteByte('|')
 	b.WriteString(strconv.Quote(s.neuralContext()))
+	b.WriteByte('|')
+	b.WriteString(strconv.FormatBool(s.digitBefore()))
 	b.WriteByte('|')
 	b.WriteString(strconv.FormatFloat(s.Opt.DocumentContextWeight, 'g', -1, 64))
 	b.WriteByte('|')
@@ -1669,6 +1680,7 @@ func (s *Session) fixWord(start, length int, word string) bool {
 
 // accept 接受 Tab 補全：補上尚未輸入的音節並鎖定整個詞。接受是明確操作，
 // 學習時保留補全來源，權重低於主動手選，避免系統建議自我強化。
+
 func (s *Session) accept() bool {
 	if s.englishWord {
 		return s.acceptEnglish()
@@ -1789,6 +1801,7 @@ func (s *Session) reset() {
 	s.pendingToneKey, s.literalKeys = nil, nil
 	s.toneKeyDone = ""
 	s.clearDocumentContext()
+	s.digitLeft = false
 	s.rerankCache = nil
 	s.rerankMemo = nil
 	s.sugPrev, s.sugPrevKey = nil, ""
@@ -1809,7 +1822,7 @@ func (s *Session) reset() {
 }
 
 func (s *Session) snapshot() proto.Snapshot {
-	snap := proto.Snapshot{FullWidth: s.fullWidth, Revision: s.rev, EnglishAutocomplete: s.EnglishAutocomplete, EnglishPending: s.englishWord, EnglishCanStart: s.englishCanStart()}
+	snap := proto.Snapshot{FullWidth: s.fullWidth, Revision: s.rev, EnglishAutocomplete: s.EnglishAutocomplete, EnglishPending: s.englishWord && len(s.syls) == 0, EnglishCanStart: s.englishCanStart()}
 	pending := s.comp.String()
 	if s.mixed.raw != "" {
 		pending = s.mixedText()

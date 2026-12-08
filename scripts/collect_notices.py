@@ -50,9 +50,6 @@ def go_sections(go, packages):
         out.append(section(f"Go 模組 {path} {version}", [read(p) for p in license_files(directory)]))
         if path == "github.com/clipperhouse/uax29/v2":
             out.append(section("Unicode 17 grapheme properties（uax29 產生的字元分段資料）", [read(ROOT / "legal/UNICODE-NOTICE.txt")]))
-    # 英文補全排序用的詞頻也編在 0c-server 裡（internal/englishpack/wordfreq）。
-    out.append(section("wordfreq 3.1.1 英文詞頻（https://github.com/rspeer/wordfreq）",
-                       [read(ROOT / "data/sources/licenses/wordfreq.txt")]))
     return out
 
 

@@ -274,7 +274,7 @@ func TestDiscoveryRulesWithdrawnRolloutBackoffAndManual(t *testing.T) {
 	co.Force = false
 	p.calls = nil
 	if run(t, co); len(p.calls) != 0 {
-		t.Fatal("manual mode must not check automatically")
+		t.Fatal("manual mode checks on the same schedule as other modes, not on every run (#340)")
 	}
 }
 
@@ -510,6 +510,27 @@ func TestUserSettingsChangedDuringRunAreKept(t *testing.T) {
 	}
 }
 
+// #340：手動更新時選單的「檢查更新」只檢查、標出可下載，不下載；明確的 finish（立即安裝）照常下載並安裝。
+func TestExplicitCheckInManualModeFindsButWaitsForDownload(t *testing.T) {
+	p := &fakePlatform{installed: "0.1.0-dev.40", running: "0.1.0-dev.40", startVer: "0.1.0-dev.41", feed: feedFor("0.1.0-dev.41", "shell", 100), cond: Conditions{IdleKnown: true, Idle: time.Hour}}
+	p.installHook = func() { p.installed, p.running = "0.1.0-dev.41", "0.1.0-dev.41" }
+	co, _ := newCoordinator(t, p)
+	co.Platform = windowsShellPlatform{fakePlatform: p}
+	s, _ := Load(co.Base)
+	s.Mode = ModeManual
+	_ = Save(co.Base, s)
+	co.Force = true
+	s = run(t, co)
+	if s.Mode != ModeManual || s.Stage != StageFound || s.Blocked.Reason != "needs_download" || strings.Join(p.calls, " ") != "fetch" {
+		t.Fatalf("%+v %v", s, p.calls)
+	}
+	co.Force = false
+	co.Consent = true
+	if s = run(t, co); s.Stage != StageActive || s.Mode != ModeManual {
+		t.Fatalf("%+v", s)
+	}
+}
+
 type loginShellPlatform struct {
 	*fakePlatform
 	ready    bool
@@ -542,6 +563,15 @@ func TestShellRequiresNewLoginEvenWhenNewEngineIsRunning(t *testing.T) {
 	if s.Stage != StageActive || s.Target != nil || s.Blocked != nil {
 		t.Fatalf("new login should activate: %+v", s)
 	}
+}
+
+func mustLoad(t *testing.T, co *Coordinator) *State {
+	t.Helper()
+	s, err := Load(co.Base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
 }
 
 // 只核對登入邊界的平台（Windows）仍要等新版引擎實際回報版本，引擎閒置不算生效。

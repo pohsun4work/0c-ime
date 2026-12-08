@@ -151,6 +151,12 @@ func run(args []string) error {
 	}
 	action := args[0]
 	switch action {
+	case "selftest":
+		// #293：新版更新器換上穩定副本前的自我測試。只讀。
+		return selftestCommand(args[1:])
+	case "install-staged":
+		// #292：舊的更新器核對完套件後交給新版安裝（固定契約見 handover.go）。不列在用法裡。
+		return installStagedCommand(args[1:])
 	case "settings":
 		return settingsCommand(args[1:])
 	case "set":
@@ -290,7 +296,7 @@ func run(args []string) error {
 				return fmt.Errorf("安裝壓縮包請使用 apply -archive 與 -sha256")
 			}
 			var cleanup func()
-			root, cleanup, err = update.Stage(*archive, *checksum, runtime.GOOS, runtime.GOARCH)
+			root, cleanup, err = update.StageIn(scratchRoot(), *archive, *checksum, runtime.GOOS, runtime.GOARCH)
 			if err != nil {
 				return err
 			}
@@ -344,7 +350,7 @@ func run(args []string) error {
 			if action == "download" {
 				return fmt.Errorf("download 需要 -out 保存目錄")
 			}
-			directory, err = os.MkdirTemp("", "0c-download-")
+			directory, err = os.MkdirTemp(scratchRoot(), "0c-download-")
 			if err != nil {
 				return err
 			}
@@ -362,7 +368,7 @@ func run(args []string) error {
 	} else if action != "apply" || *archive == "" {
 		return fmt.Errorf("check/download 需要 -feed；apply 需要 -feed 或 -archive 與 -sha256")
 	}
-	root, cleanup, err := update.Stage(*archive, *checksum, runtime.GOOS, runtime.GOARCH)
+	root, cleanup, err := update.StageIn(scratchRoot(), *archive, *checksum, runtime.GOOS, runtime.GOARCH)
 	if err != nil {
 		return err
 	}
@@ -411,7 +417,11 @@ func main() {
 	}
 	launchPrune() // 安裝、回復、解除安裝成功過才有；其餘步驟都做完了，最後才啟動（#179）
 	flush()
-	if code := exitCodeFor(os.Args[1:], err); code != 0 {
+	code := exitCodeFor(os.Args[1:], err)
+	if len(os.Args) > 1 && os.Args[1] == "selftest" {
+		code = selftestExitCode(err) // 結束碼是固定契約（0／75／1）
+	}
+	if code != 0 {
 		os.Exit(code)
 	}
 }

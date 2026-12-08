@@ -194,7 +194,7 @@ class ReleaseTests(unittest.TestCase):
         packager.copy_english(source, source, "go")
         self.assertEqual(packager.digest(source / "manifest.json"), before)
         manifest = packager.check_english(source)
-        self.assertEqual(manifest["words"], 82015)
+        self.assertEqual((manifest["format"], manifest["words"]), (2, 82559))  # 桌面出貨詞頻包（#358）
         copied = self.root / "copied-data"
         copied.mkdir()
         with patch.object(packager.subprocess, "run", side_effect=AssertionError("Existing packs must be copied")):
@@ -204,6 +204,27 @@ class ReleaseTests(unittest.TestCase):
         (copied / "english/words.bin").write_bytes(b"tampered")
         with self.assertRaisesRegex(ValueError, "雜湊"):
             packager.check_english(copied)
+
+    def test_format1_english_pack_is_replaced_with_the_frequency_pack(self):
+        # 0.2.14 以前的資料包帶格式 1 的英文包：打包時改編詞頻包（格式 2，#358），中文 manifest 不變。
+        source = self.root / "data"
+        source.mkdir()
+        (source / "manifest.json").write_text("chinese dictionary manifest")
+        before = packager.digest(source / "manifest.json")
+        subprocess.run(["go", "run", "./cmd/0c-english", "-source", str(packager.ROOT / "data/english"),
+                        "-out", str(source / "english")], cwd=packager.ROOT, check=True, capture_output=True)
+        self.assertEqual(packager.check_english(source)["format"], 1)
+        copied = self.root / "copied-data"
+        copied.mkdir()
+        packager.copy_english(source, copied, "go")
+        self.assertEqual(packager.check_english(copied)["format"], 2)
+        self.assertTrue((copied / "english/bigram.bin").is_file())
+        packager.copy_english(source, source, "go")
+        self.assertEqual(packager.check_english(source)["format"], 2)
+        self.assertEqual(packager.digest(source / "manifest.json"), before)
+        (source / "english/bigram.bin").write_bytes(b"tampered")
+        with self.assertRaisesRegex(ValueError, "雜湊"):
+            packager.check_english(source)
 
     def test_one_line_installer_pins_bootstrap_and_rejects_unsafe_values(self):
         boot = self.root / "0c-update.exe"
@@ -275,6 +296,22 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "x86"):
             package_windows.check_pe(file, "x86")
         self.assertEqual(package_windows.DLL32, "x86/0c_tsf.dll")
+
+    def test_windows_registration_fingerprint(self):
+        # #294：release.json 的 tsf_registration 是 DLL 註冊內容加上有沒有 32 位元 DLL 的 SHA-256；相同時外殼更新不跳 UAC。
+        import hashlib
+        spec = "0c-tsf-registration 1\nclsid {138C35D0-7F08-4CEF-BA90-C34C16301528} 靈犀注音\n"
+        with_x86 = package_windows.registration_fingerprint(spec, True)
+        self.assertEqual(with_x86, hashlib.sha256((spec + "x86 x86/0c_tsf.dll\n").encode()).hexdigest())
+        self.assertEqual(with_x86, package_windows.registration_fingerprint(spec, True))
+        self.assertNotEqual(with_x86, package_windows.registration_fingerprint(spec, False))
+        self.assertNotEqual(with_x86, package_windows.registration_fingerprint(spec + "category {X}\n", True))
+        for bad in ("", "something else\n", spec.rstrip("\n")):
+            with self.assertRaisesRegex(ValueError, "註冊內容"):
+                package_windows.registration_fingerprint(bad, True)
+        source = (packager.ROOT / "scripts/package_windows.py").read_text(encoding="utf-8")
+        self.assertIn('"tsf_registration": registration_fingerprint(registration_spec(stage / "0c_tsf.dll")', source)
+        self.assertIn("ZcRegistrationSpec", (packager.ROOT / "platforms/windows/tsf/src/lib.rs").read_text(encoding="utf-8"))
 
     def test_windows_binaries_do_not_need_the_visual_cpp_redistributable(self):
         # #261：0.2.7／0.2.8 的 x64 0c_tsf.dll 與 0c-ui.exe 匯入 VCRUNTIME140.dll，沒裝 VC++ 可轉散發套件的電腦
@@ -464,7 +501,6 @@ Successfully verified: 0c-update.exe
         self.assertIn("TERMS.md", text)
         self.assertIn("LICENSE", text)
         self.assertIn("legal/README.md", text)
-        self.assertIn("wordfreq 3.1.1", text)  # 英文詞頻編在 0c-server 裡
         self.assertIn("Apache License", text)
 
     def test_versions_match_updater_constraints(self):
@@ -802,7 +838,7 @@ Successfully verified: 0c-update.exe
         node = shutil.which("node")
         if not node:
             self.skipTest("沒有 node")
-        for name in ("app.js", "models.js", "vocab.js", "vocab-text.js", "personal-reset.js"):
+        for name in ("app.js", "models.js", "vocab.js", "vocab-text.js", "personal-reset.js", "search.js"):
             app = Path(__file__).resolve().parents[1] / "platforms/settings/ui" / name
             result = subprocess.run([node, "--check", str(app)], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, name + "：" + result.stderr)
@@ -850,6 +886,16 @@ Successfully verified: 0c-update.exe
         if not node:
             self.skipTest("沒有 node")
         test = Path(__file__).resolve().parents[1] / "platforms/settings/test/update_mode_test.js"
+        result = subprocess.run([node, "--test", str(test)], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_settings_ui_search(self):
+        # #363 設定搜尋的比對與排序：名稱、說明、選項名稱、選項提示與關鍵字；不分大小寫與全半形、多個詞都要命中；
+        # 分組照側邊欄的頁面順序、組內照頁面由上到下；停用的項目帶原因與實際使用的值；舊版 0c-update 沒有 keywords 照樣能搜。
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("沒有 node")
+        test = Path(__file__).resolve().parents[1] / "platforms/settings/test/search_test.js"
         result = subprocess.run([node, "--test", str(test)], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 

@@ -100,8 +100,8 @@ func TestShiftTapItem(t *testing.T) {
 	if tap.ValueLabels["200"] != "0.2 秒" || tap.ValueLabels["300"] != "0.3 秒" || tap.ValueLabels["600"] != "0.6 秒" {
 		t.Fatalf("選項名稱：%v", tap.ValueLabels)
 	}
-	if strings.Contains(toggle.Description, "0.3 秒") || !strings.Contains(toggle.Description, "「"+tap.Label+"」") {
-		t.Fatalf("中英切換鍵的說明要指向時限設定，不寫死秒數：%s", toggle.Description)
+	if strings.Contains(toggle.Description, "秒") {
+		t.Fatalf("中英切換鍵的說明不寫死秒數：%s", toggle.Description)
 	}
 	none := Default()
 	none.ToggleKey = ToggleNone

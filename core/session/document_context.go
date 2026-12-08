@@ -118,6 +118,8 @@ func (m *documentScorer) HasContext(left string) bool {
 	return m.Model.HasContext(left)
 }
 func (m *documentScorer) DocumentContext() (string, float64) { return m.left, m.weight }
+
+// configureDocumentContext 設定從 start 開始的那一段組字（s.syls 目前的樣子）的前詞與評分器。
 func (s *Session) configureDocumentContext(start int) {
 	s.dec.Left = lm.BOS
 	s.dec.Score = s.model
@@ -125,12 +127,16 @@ func (s *Session) configureDocumentContext(start int) {
 		s.dec.Score = &numberScorer{Model: s.model} // 數字後面的一段以數字為語境（只有 start > 0 會走到）
 		return
 	}
-	weight := s.Opt.DocumentContextWeight
 	// 無效設定安全回退；零完全等於沒有前文，不改變個人頻率保護的分母。
-	if !(weight > 0 && weight <= 1) {
-		return
+	if weight := s.Opt.DocumentContextWeight; weight > 0 && weight <= 1 {
+		if left := s.contextLeft(start); left != lm.BOS {
+			s.dec.Score = &documentScorer{Model: s.model, left: left, weight: weight}
+			return
+		}
 	}
-	if left := s.contextLeft(start); left != lm.BOS {
-		s.dec.Score = &documentScorer{Model: s.model, left: left, weight: weight}
+	// 沒有任何前文，這一段又只有一個不打聲調的音節：句首只照詞頻（#360），單字照含詞內的字頻（#374）。
+	// 游標前是數字時照舊（#337）。
+	if s.loneUntoned(start) && !(start == 0 && s.digitBefore()) {
+		s.dec.Score = &loneScorer{Model: s.model, chars: s.model.CharUnigrams(s.loneBases(start))}
 	}
 }

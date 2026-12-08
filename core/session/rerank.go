@@ -204,6 +204,8 @@ func (s *Session) segRerankDigest(start, end int, shown, before string) string {
 	b.WriteByte('|')
 	b.WriteString(s.neuralContext())
 	b.WriteByte('|')
+	b.WriteString(strconv.FormatBool(start == 0 && s.digitBefore()))
+	b.WriteByte('|')
 	b.WriteString(s.contextLeft(start))
 	fmt.Fprintf(&b, "|%d|%v|%d|%v|%v|%v|%v|%v|%d|%g|%g|%g|%g|%g|%g|%g|%s|%v|%d|%d",
 		s.model.Gen, s.model.Store.Time, s.Rerank.ContextRunes, s.Opt.SeparateContinuation, s.Opt.PrefixAware, s.Opt.FuzzyAuto, s.documentEnabled,
@@ -211,7 +213,7 @@ func (s *Session) segRerankDigest(start, end int, shown, before string) string {
 		s.Rerank.Weight, s.Rerank.Margin, s.Rerank.HintGap, s.Rerank.TextWeight, s.Rerank.TextMargin,
 		s.Fuzzy.Key(), s.Rerank.AllowPartial, start, end)
 	// 手機：沒前文的權重、未知聲調。
-	fmt.Fprintf(&b, "|%g|%v", s.Rerank.ContextlessWeight, s.Rerank.UnknownTones)
+	fmt.Fprintf(&b, "|%g|%g|%d|%v", s.Rerank.ContextlessWeight, s.Rerank.ShortContextlessWeight, s.Rerank.ShortContextlessSyllables, s.Rerank.UnknownTones)
 	return b.String()
 }
 
@@ -244,7 +246,9 @@ func (s *Session) rerankSegmentBody(lat input.Lattice, start, end int, shown, be
 	}
 	req := rerank.Request{AllowPartial: opt.AllowPartial, Revision: s.rev + 1, Context: context, Reading: slices.Clone(s.syls[start:end]), Candidates: rows}
 	req.Reading, req.ToneKnown = rerank.MaskTones(req.Reading)
-	weight, margin := opt.WeightFor(req.Context), opt.Margin
+	// 游標前一個字是阿拉伯數字（#337）：組字的第一段、沒有前文時帶一個位元，權重照有前文（WeightOf）。
+	req.DigitBefore = opt.DigitContext && opt.ContextRunes > 0 && start == 0 && context == "" && end-start >= 2 && s.digitBefore()
+	weight, margin := opt.WeightOf(req), opt.Margin
 	if end-start == 1 {
 		req.Mode, weight, margin = rerank.ModeText, opt.TextWeight, opt.TextMargin
 	}
@@ -727,6 +731,8 @@ func vetoInputs(rows []decode.Hypothesis) string {
 func rerankKey(r rerank.Request) string {
 	var b strings.Builder
 	b.WriteString(strconv.Quote(r.Context))
+	b.WriteByte('|')
+	b.WriteString(strconv.FormatBool(r.DigitBefore))
 	b.WriteByte('|')
 	b.WriteString(zhuyin.Key(r.Reading))
 	b.WriteByte('|')

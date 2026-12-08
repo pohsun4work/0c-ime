@@ -36,10 +36,14 @@ func TestCandidateLabelsDoNotFollowRankOrHighlight(t *testing.T) {
 	if snapshot.Candidates.Items[0].Text != "景" {
 		t.Fatal("fixture must put the rare word first")
 	}
-	for _, item := range snapshot.Candidates.Items {
+	items := snapshot.Candidates.Items
+	for _, item := range items[:len(items)-1] {
 		if item.Label != "" {
-			t.Fatalf("rare first candidate or raw Zhuyin mislabeled: %+v", item)
+			t.Fatalf("rare first candidate mislabeled: %+v", item)
 		}
+	}
+	if raw := items[len(items)-1]; raw.Text != "ㄐㄧㄥˇ" || raw.Label != proto.CandidateReading {
+		t.Fatalf("raw Zhuyin must be labelled only as the reading: %+v", raw)
 	}
 	s = newSession()
 	typeSyl(s, "ㄐㄧㄥˇ")
@@ -48,8 +52,8 @@ func TestCandidateLabelsDoNotFollowRankOrHighlight(t *testing.T) {
 	if !slices.Equal(before, after) || after[0].Label != proto.CandidateCommon {
 		t.Fatal("moving the highlight must preserve labels and candidate IDs/order")
 	}
-	if after[len(after)-1].Label != "" {
-		t.Fatal("raw Zhuyin must not receive a label")
+	if after[len(after)-1].Label != proto.CandidateReading {
+		t.Fatal("raw Zhuyin must not receive a usage label")
 	}
 }
 
