@@ -8,7 +8,7 @@ import (
 	"github.com/0c-biggo/0c-ime/core/zhuyin"
 )
 
-// P6：混打的冗餘音、打錯鍵照華碩寫死規則（record/ime-probe/asus-ime/asus-redundant.md、asus-typo.md），
+// P6：混打的冗餘音、打錯鍵照華碩寫死規則，
 // 不用神經判斷、也不事後重判：只在聲調鍵、空白定案，整串組不成音節、已知英文前段也切不出來時（mixedBoundary）才試。
 
 // keyRows 是標準排列照手指分的直排，左上對齊：華碩判斷聲母「相鄰」用的位置。
@@ -232,7 +232,7 @@ func (s *Session) repairedReading(raw string, at int, r syllableRepair, key stri
 	return done, true
 }
 
-// redundantDigitsOK：華碩冗餘音的數字鍵門檻（asus-typo.md 第 7 節）。音節的數字鍵加上聲調鍵（空白也算），沒有介音時 3 個以內、
+// redundantDigitsOK：華碩冗餘音的數字鍵門檻。音節的數字鍵加上聲調鍵（空白也算），沒有介音時 3 個以內、
 // 有介音時 4 個以內（ru8884 是 架、a8883 照字面）；音節沒有聲母時，緊接在前面的數字鍵聲母也算（2u0004 的 2）。
 func redundantDigitsOK(raw string, at int, r syllableRepair) bool {
 	n := 1
