@@ -120,6 +120,11 @@ func main() {
 	}
 	settingsReport, configErr := settings.Read(settings.Path(*user))
 	config := settingsReport.Settings
+	// 從這裡到開始監聽之間寫進設定檔的值，本引擎看不到（#378）：0c-update 套用設定時連不上引擎，會看個人資料鎖
+	// （上面已取得）分辨「沒有引擎」與「還沒開始服務」，等到連得上再請本引擎交接。驗收用的同步點只在 e2etest 建置有作用。
+	if err := e2esync.Pause(filepath.Dir(*user), "settings_loaded"); err != nil {
+		lg.Fatal(err)
+	}
 	if configErr != nil {
 		lg.Printf("設定檔無效，使用預設值：%v", configErr)
 	}

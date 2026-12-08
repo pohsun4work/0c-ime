@@ -55,8 +55,9 @@ func DefaultParams() Params {
 // = 選單分頁 PaletteTab，EmojiRecent 改為保存（含遲滯的）顯示順序，舊版照樣讀得懂（#124）；
 // 6 加入多字詞的手選紀錄 Confirmed（#218，舊檔由留下的更正推回）與中英混打選過的注音文 ZhuyinKeys（#208，舊檔沒有這份紀錄）；
 // 7 加入符號選單「最近」分頁的順序 SymbolRecent 與常用分數 SymbolStats（#290）；fork 拿掉了符號選單，
-// 讀檔時略過這兩個欄位、存檔時不寫，版本號照舊是 7（官方 7 讀到沒有這兩欄的檔案就是空的）。
-const StoreFormat = 7
+// 讀檔時略過這兩個欄位、存檔時不寫（官方讀到沒有這兩欄的檔案就是空的）；
+// 8 加入計數的讀音 BiReadings、UniReadings（#375，見 readings.go）：舊檔沒有，舊計數全部是「不分讀音」，效果與格式 7 相同。
+const StoreFormat = 8
 
 // NewerFormatError 表示個人資料由較新版本寫成；呼叫端不得以目前的結構寫回。
 type NewerFormatError struct{ Format int }
@@ -75,6 +76,10 @@ type Store struct {
 	Ctx              map[string]float64 // 左詞 → 權重和
 	Uni              map[string]float64
 	Total            float64
+	// BiReadings、UniReadings 是 Bi、Uni 各筆計數裡用哪個讀音打出來的部分（"左詞\t詞"、詞 → 讀音鍵 → 權重和，#375）；
+	// 沒有記的部分不分讀音，絕大多數的詞沒有這筆資料（見 readings.go）。隨 Bi、Uni 一起衰減、清理與移除。
+	BiReadings  map[string]ReadingCounts
+	UniReadings map[string]ReadingCounts
 	// Uses 保留舊版提交統計以相容存檔；不再當作補全信心。
 	Uses              map[string]float64
 	EvidenceByContext map[string]UsageEvidence // "左詞\t詞" → 有來源、時間的證據
@@ -105,6 +110,7 @@ func NewStore() *Store {
 	return &Store{
 		Corrections: map[string]Correction{},
 		Bi:          map[string]float64{}, Ctx: map[string]float64{}, Uni: map[string]float64{}, Uses: map[string]float64{},
+		BiReadings: map[string]ReadingCounts{}, UniReadings: map[string]ReadingCounts{},
 		EvidenceByContext: map[string]UsageEvidence{}, EvidenceByWord: map[string]UsageEvidence{},
 		Picked: map[string][]string{}, PhraseSeen: map[string]int{}, Phrases: map[string]string{},
 		Tombstones: map[string]bool{}, Readings: map[string]bool{}, Rejects: map[string]int{}, Confirmed: map[string]UsageEvidence{},
@@ -119,6 +125,7 @@ func (s *Store) Clone() *Store {
 	c := *s
 	c.Corrections = maps.Clone(s.Corrections)
 	c.Bi, c.Ctx, c.Uni, c.Uses = maps.Clone(s.Bi), maps.Clone(s.Ctx), maps.Clone(s.Uni), maps.Clone(s.Uses)
+	c.BiReadings, c.UniReadings = maps.Clone(s.BiReadings), maps.Clone(s.UniReadings) // 內容不就地修改，可以共用
 	c.EvidenceByContext, c.EvidenceByWord = maps.Clone(s.EvidenceByContext), maps.Clone(s.EvidenceByWord)
 	c.Picked = make(map[string][]string, len(s.Picked))
 	for k, v := range s.Picked {
@@ -159,6 +166,7 @@ func LoadStore(r io.Reader) (*Store, error) {
 	if s.ZhuyinKeys == nil {
 		s.ZhuyinKeys = map[string]UsageEvidence{}
 	}
+	s.cleanReadings()
 	if s.Format < 6 { // 格式 5 以前沒有手選紀錄：由留下的更正推回
 		s.seedConfirmed()
 	}
@@ -196,6 +204,11 @@ type Model struct {
 	prunedDay int64
 	// undo 是 Undoable 執行期間記錄改動的複本；其餘時候是 nil（見 recording）。
 	undo *Undo
+	// charFreq 是含詞內的字頻表（charfreq.go，#374），用到才建、同一份詞庫與語言模型的 Model 共用；不存檔。
+	charFreq *charTable
+	// tierMemo 是詞 → 讀音分級（readings.go 的 tiers），只跟詞庫 tierLex 有關。
+	tierMemo map[string]wordTiers
+	tierLex  lexicon.Source
 }
 
 func NewModel(lex lexicon.Source, sys lm.System) *Model {
@@ -214,9 +227,14 @@ func (m *Model) ResetStore() {
 // Prob 回傳 P(w | left)：系統機率為先驗、個人計數為觀察的階層式貝氏調適。
 // 每一層都是機率的凸組合，恆 ≤ 1，不會互相墊高。
 func (m *Model) Prob(left, w string) float64 {
+	return m.probWith(left, w, m.LM.Bi(left, w), m.sysUni(w))
+}
+
+// probWith 是 Prob，bi、uni 是系統的 LM.Bi(left, w) 與 sysUni(w)（MassTerms 跟 PriorMass 共用同一次查詢）。
+func (m *Model) probWith(left, w string, bi, uni float64) float64 {
 	s := m.Store
-	pUni := (s.Uni[w] + m.P.KappaUni*m.sysUni(w)) / (s.Total + m.P.KappaUni)
-	pSys := m.P.Mu*m.LM.Bi(left, w) + (1-m.P.Mu)*pUni
+	pUni := (s.Uni[w] + m.P.KappaUni*uni) / (s.Total + m.P.KappaUni)
+	pSys := m.P.Mu*bi + (1-m.P.Mu)*pUni
 	ctx := s.Ctx[left]
 	if ctx == 0 { // 這個上下文沒有任何個人觀察：c(L,w) 必為 0，省下組鍵
 		return pSys
@@ -225,10 +243,27 @@ func (m *Model) Prob(left, w string) float64 {
 	return (s.Bi[pair(left, w)] + kappa*pSys) / (ctx + kappa)
 }
 
+// UnigramProb 是 Prob，但系統語言模型當成沒有 left 的配對，只剩詞頻那一項（跟沒有任何配對的前詞算法相同）；
+// 個人在 left 後面的觀察照算。給「單獨一個不打聲調的音節」用（#360，session 的 loneScorer）：系統的句首配對
+// 其實是語料的片段開頭，接在阿拉伯數字後面的字（年、月、日、號、億）在那裡特別多，不能代表一個字單獨出現時常不常用。
+// 語言模型沒有 left 的配對時與 Prob 相同。
+func (m *Model) UnigramProb(left, w string) float64 { return m.probWith(left, w, 0, m.sysUni(w)) }
+
+// UnigramSystemProb、UnigramPriorMass 是 SystemProb、PriorMass 對應 UnigramProb 的版本。
+func (m *Model) UnigramSystemProb(w string) float64 { return m.systemWith(0, m.sysUni(w)) }
+
+func (m *Model) UnigramPriorMass(left, w string) float64 {
+	return m.priorMassWith(left, m.UnigramSystemProb(w))
+}
+
 // SystemProb 是完全不含個人資料的系統機率（decode.Evidenced）。Prob 的先驗部分混有個人 unigram
 // 計數，用過兩次的詞就會超過「麻煩」這類常用詞的系統機率，不能拿來當補全信心的先驗。
 func (m *Model) SystemProb(left, w string) float64 {
-	return m.P.Mu*m.LM.Bi(left, w) + (1-m.P.Mu)*m.sysUni(w)
+	return m.systemWith(m.LM.Bi(left, w), m.sysUni(w))
+}
+
+func (m *Model) systemWith(bi, uni float64) float64 {
+	return m.P.Mu*bi + (1-m.P.Mu)*uni
 }
 
 // SystemBigram 是 SystemProb 中系統 bigram 實際觀察到的部分，不含退回單字頻率的內插（decode.SystemBigram）。
@@ -269,8 +304,22 @@ func (m *Model) PriorVersion() (any, uint64) {
 // PriorMass removes positive learned counts while preserving the same context
 // denominator as Prob. The decoder uses it only to cap proper word prefixes.
 func (m *Model) PriorMass(left, word string) float64 {
+	return m.priorMassWith(left, m.SystemProb(left, word))
+}
+
+func (m *Model) priorMassWith(left string, system float64) float64 {
 	kappa := m.kappa(left)
-	return m.SystemProb(left, word) * kappa / (m.Store.Ctx[left] + kappa)
+	return system * kappa / (m.Store.Ctx[left] + kappa)
+}
+
+// MassTerms 是 (PriorMass(left, w), Prob(left, w))，系統的 bigram 與 unigram 只查一次（decode.MassTerms）。self 不是 m
+// 本身時（包著 Model 的評分器沿用了這個方法，自己的 Prob、PriorMass 可能不同）回傳 false。
+func (m *Model) MassTerms(self any, left, w string) (prior, prob float64, ok bool) {
+	if self != any(m) {
+		return 0, 0, false
+	}
+	bi, uni := m.LM.Bi(left, w), m.sysUni(w)
+	return m.priorMassWith(left, m.systemWith(bi, uni)), m.probWith(left, w, bi, uni), true
 }
 
 // ChoseReading 回報使用者是否曾親手用讀音 syls 選過 w（個人讀音自適應的同一份紀錄）。
@@ -519,6 +568,10 @@ func (m *Model) dropBi(left, w string) {
 	noteFloat(r.ctx, m.Store.Ctx, left)
 	m.Store.Ctx[left] -= before
 	delete(m.Store.Bi, k)
+	if _, ok := m.Store.BiReadings[k]; ok {
+		note(r.biReadings, m.Store.BiReadings, k)
+		delete(m.Store.BiReadings, k)
+	}
 	if valid {
 		m.changeBi(left, before, 0)
 	}
@@ -621,6 +674,9 @@ func (m *Model) Learn(c Commit) {
 		}
 		l := left(k)
 		m.observe(l, g.Word, w)
+		if g.Start >= 0 && g.End <= len(c.Syls) && g.Start < g.End {
+			m.noteReading(l, g.Word, learnedReading(c.Syls[g.Start:g.End]), w) // 這筆計數是用哪個讀音打出來的（#375）
+		}
 		m.observeEvidence(l, g.Word, w)
 		// 片語晉升：手動選取的區間與左鄰合併
 		if g.Manual && l != lm.BOS && runeLen(l)+runeLen(g.Word) <= m.P.PhraseMaxLen {
@@ -755,6 +811,10 @@ func (m *Model) UnlearnAll(ws []string) {
 		s.Total -= s.Uni[w]
 		delete(s.Uni, w)
 		delete(s.Uses, w)
+		if _, ok := s.UniReadings[w]; ok {
+			note(r.uniReadings, s.UniReadings, w)
+			delete(s.UniReadings, w)
+		}
 	}
 	for _, w := range ws {
 		dropUni(w)

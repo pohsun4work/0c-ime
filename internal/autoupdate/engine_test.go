@@ -96,7 +96,7 @@ func TestPrepareCoreSwitchRevertAndPrune(t *testing.T) {
 	base := t.TempDir()
 	archive, sum := windowsArchive(t, "0.1.0-dev.18", false)
 	target := Target{Version: "0.1.0-dev.18", Kind: "core", SHA256: sum}
-	dir, err := PrepareCore(base, archive, target, "windows", "amd64", windowsCore)
+	dir, err := PrepareCore(base, "", archive, target, "windows", "amd64", windowsCore)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestPrepareCoreSwitchRevertAndPrune(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(base, dir, "0c_tsf.dll")); err == nil {
 		t.Fatal("shell files must not be copied into a core directory")
 	}
-	if again, err := PrepareCore(base, archive, target, "windows", "amd64", windowsCore); err != nil || again != dir {
+	if again, err := PrepareCore(base, "", archive, target, "windows", "amd64", windowsCore); err != nil || again != dir {
 		t.Fatalf("prepare must be idempotent: %v %v", again, err)
 	}
 	if err := SwitchPointer(base, dir, target.Version); err != nil || PointerVersion(base) != "0.1.0-dev.18" {
@@ -161,7 +161,7 @@ func TestPrepareCoreCopiesSettingsProgramAndRecordsHashes(t *testing.T) {
 	want := sha256.Sum256([]byte("settings-program"))
 
 	base := t.TempDir()
-	dir, err := PrepareCore(base, archive, target, "windows", "amd64", withSettings)
+	dir, err := PrepareCore(base, "", archive, target, "windows", "amd64", withSettings)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +189,7 @@ func TestPrepareCoreCopiesSettingsProgramAndRecordsHashes(t *testing.T) {
 
 	// 舊版佈局不認得設定程式：略過它，其餘照常，也不在記錄裡出現。
 	old := t.TempDir()
-	dir, err = PrepareCore(old, archive, target, "windows", "amd64", windowsCore)
+	dir, err = PrepareCore(old, "", archive, target, "windows", "amd64", windowsCore)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func TestPrepareCoreCopiesSettingsProgramAndRecordsHashes(t *testing.T) {
 
 	// 套件沒有設定程式：照常準備，只是沒有它。
 	plain, plainSum := windowsArchive(t, "0.1.0-dev.42", false)
-	dir, err = PrepareCore(t.TempDir(), plain, Target{Version: "0.1.0-dev.42", Kind: "core", SHA256: plainSum}, "windows", "amd64", withSettings)
+	dir, err = PrepareCore(t.TempDir(), "", plain, Target{Version: "0.1.0-dev.42", Kind: "core", SHA256: plainSum}, "windows", "amd64", withSettings)
 	if err != nil || dir == "" {
 		t.Fatal(err)
 	}
@@ -215,7 +215,7 @@ func TestPrepareCoreCopiesMCPAndRecordsItsHash(t *testing.T) {
 	target := Target{Version: "0.2.0-dev.1", Kind: "core", SHA256: sum}
 	want := sha256.Sum256([]byte("mcp-bridge"))
 	base := t.TempDir()
-	dir, err := PrepareCore(base, archive, target, "windows", "amd64", withMCP)
+	dir, err := PrepareCore(base, "", archive, target, "windows", "amd64", withMCP)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +226,7 @@ func TestPrepareCoreCopiesMCPAndRecordsItsHash(t *testing.T) {
 		t.Fatalf("應記錄 0c-mcp 的雜湊：%v %v", hashes, err)
 	}
 	old := t.TempDir()
-	if dir, err = PrepareCore(old, archive, target, "windows", "amd64", windowsCore); err != nil {
+	if dir, err = PrepareCore(old, "", archive, target, "windows", "amd64", windowsCore); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(old, dir, "0c-mcp.exe")); err == nil {
@@ -241,7 +241,7 @@ func TestPrepareCoreCopiesLauncherAndRecordsItsHash(t *testing.T) {
 	target := Target{Version: "0.2.0-dev.1", Kind: "core", SHA256: sum}
 	want := sha256.Sum256([]byte("launcher"))
 	base := t.TempDir()
-	dir, err := PrepareCore(base, archive, target, "windows", "amd64", withLauncher)
+	dir, err := PrepareCore(base, "", archive, target, "windows", "amd64", withLauncher)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +249,7 @@ func TestPrepareCoreCopiesLauncherAndRecordsItsHash(t *testing.T) {
 		t.Fatalf("應記錄 0c-updatew 的雜湊：%v %v", hashes, err)
 	}
 	old := t.TempDir()
-	if dir, err = PrepareCore(old, archive, target, "windows", "amd64", windowsCore); err != nil {
+	if dir, err = PrepareCore(old, "", archive, target, "windows", "amd64", windowsCore); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(old, dir, "0c-updatew.exe")); err == nil {
@@ -266,7 +266,7 @@ func TestReadFilesIsNilForDirectoriesPreparedByOlderUpdaters(t *testing.T) {
 func TestPrepareCoreRejectsBrokenEngineAndWrongVersion(t *testing.T) {
 	base := t.TempDir()
 	archive, sum := windowsArchive(t, "0.1.0-dev.18", true)
-	if _, err := PrepareCore(base, archive, Target{Version: "0.1.0-dev.18", SHA256: sum}, "windows", "amd64", windowsCore); err == nil {
+	if _, err := PrepareCore(base, "", archive, Target{Version: "0.1.0-dev.18", SHA256: sum}, "windows", "amd64", windowsCore); err == nil {
 		t.Fatal("an engine that fails -check-data must not be prepared")
 	}
 	entries, _ := os.ReadDir(filepath.Join(base, "versions"))
@@ -274,7 +274,7 @@ func TestPrepareCoreRejectsBrokenEngineAndWrongVersion(t *testing.T) {
 		t.Fatalf("failed prepare must leave nothing: %v", entries)
 	}
 	archive, sum = windowsArchive(t, "0.1.0-dev.18", false)
-	if _, err := PrepareCore(base, archive, Target{Version: "0.1.0-dev.19", SHA256: sum}, "windows", "amd64", windowsCore); err == nil {
+	if _, err := PrepareCore(base, "", archive, Target{Version: "0.1.0-dev.19", SHA256: sum}, "windows", "amd64", windowsCore); err == nil {
 		t.Fatal("bundle version must match the signed feed")
 	}
 }

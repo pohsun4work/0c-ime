@@ -1,5 +1,5 @@
 // Package engine 是核心的頂層：共用的唯讀資料、個人化模型與 session 工廠。
-// Handle 的形狀（位元組進、位元組出）與 C ABI、行程間協定相同（docs/19）。
+// Handle 的形狀（位元組進、位元組出）與 C ABI、行程間協定相同。
 package engine
 
 import (

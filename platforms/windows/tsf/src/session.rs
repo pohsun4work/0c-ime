@@ -3,6 +3,7 @@
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
+use zuin_win_common::parse_font_size;
 
 use crate::ipc::Client;
 use crate::log::zlog;
@@ -150,6 +151,9 @@ pub struct Session {
     // 舊連線跟著斷，所以同一代、連線還在時沿用，不每按一個鍵就問一次 health。
     idle_info: Option<Value>,
     idle_generation: u32,
+    // 候選字大小（#396）：health／open 的 candidate_font_size（候選字幾像素，96 DPI 時），照送進候選窗的訊息。
+    // 設定一改引擎就重啟、這個程式下一個按鍵重開 session（open）時拿到新值；舊引擎沒有這一項時是 0（標準大小）。
+    candidate_font_size: u32,
 }
 
 /// 重開 session（引擎重啟、斷線）時要不要送「設定模式」還原外殼記得的模式（#160）。新 session 從開始時的模式起：
@@ -197,7 +201,19 @@ impl Session {
             shared: false,
             idle_info: None,
             idle_generation: 0,
+            candidate_font_size: 0,
         }
+    }
+
+    /// 測試用：換掉連線（引擎沒有回應、又回來，#400），回傳原本的連線；session 代號與重播紀錄不變。
+    #[cfg(test)]
+    pub(crate) fn swap_client(&mut self, client: Client) -> Client {
+        std::mem::replace(&mut self.client, client)
+    }
+
+    /// 候選窗的候選字字級（#396，UiMessage.font_size）；0 是標準。
+    pub fn candidate_font_size(&self) -> u32 {
+        self.candidate_font_size
     }
 
     /// 還不知道這個程式（TSF 執行緒）的中英模式時，向引擎查新 session 開始時的模式（#160）。
@@ -220,6 +236,7 @@ impl Session {
         };
         self.mode_known = true;
         self.shared = reply["info"]["mode_memory"] == "shared";
+        self.candidate_font_size = parse_font_size(reply["info"]["candidate_font_size"].as_str());
         let before = self.english;
         if let Some(english) = initial_english(&reply["info"]) {
             self.english = english;
@@ -343,6 +360,7 @@ impl Session {
         self.generation = self.client.generation();
         self.vocab_keys = reply["info"]["vocab_keys"] == "true";
         self.shared = reply["info"]["mode_memory"] == "shared";
+        self.candidate_font_size = parse_font_size(reply["info"]["candidate_font_size"].as_str());
         let start_english = reply["info"]["start_mode"] == "english";
         self.pending_context = None; // 新 session 不認得舊代號
         if self.context_enabled {
@@ -365,6 +383,8 @@ impl Session {
                     .unwrap_or("?")
             );
         }
+        // 更新交接換了引擎，舊 DLL 會在這裡重開 session（#392）。
+        crate::replaced::note();
         let want = if self.log.is_empty() {
             self.english
         } else {
@@ -505,6 +525,22 @@ impl Session {
 
     pub fn key(&mut self, key: &str) -> Snapshot {
         self.handle(json!({"type": "key", "key": key}))
+    }
+
+    /// 開始組字的第一鍵帶外殼讀到的「游標前一個字是不是阿拉伯數字」（#337，proto.Request.DigitBefore）：
+    /// 英文模式的按鍵不經過引擎，引擎自己不知道。`None` 是沒讀或讀不到，請求與 `key` 相同。
+    pub fn key_after(&mut self, key: &str, digit_before: Option<bool>) -> Snapshot {
+        let mut request = json!({"type": "key", "key": key});
+        if let Some(digit) = digit_before {
+            request["digit_before"] = Value::Bool(digit);
+        }
+        self.handle(request)
+    }
+
+    /// 要不要讀游標前一個字（#337）：外殼開了前文確認（ZUIN_DOCUMENT_CONTEXT 不是 0）而且不是私人欄位。
+    /// 使用者的前文設定、暫停由引擎決定（同前文確認）。
+    pub fn wants_digit_before(&self) -> bool {
+        self.context_enabled && !self.private
     }
 
     /// 單按 Shift 或輸入指示器按鈕切換中英。上一次切換之後沒有任何按鍵或其他請求時帶 restore，
@@ -839,6 +875,21 @@ mod tests {
         assert!(enter.handled && !enter.english_pending);
         assert!(!s.english_state.english_wants_key("Enter"));
         assert!(!s.key("Enter").handled);
+    }
+
+    /// #337：開始組字的第一鍵才帶 digit_before；讀不到時請求與 key 相同。
+    #[test]
+    fn key_after_carries_only_the_bit() {
+        let Some(mut s) = session() else {
+            eprintln!("略過：沒有 ZUIN_TEST_PIPE");
+            return;
+        };
+        for digit in [Some(true), Some(false), None] {
+            let first = s.key_after("s", digit);
+            assert!(first.ok && first.handled, "{:?}", digit);
+            assert_eq!(s.log[0].get("digit_before").and_then(Value::as_bool), digit);
+            s.handle(json!({"type": "cancel"}));
+        }
     }
 
     #[test]
@@ -1445,6 +1496,15 @@ mod tests {
 
     /// 依 open 回覆的 info 決定 vocab_keys 的管道伺服器；記下收到的按鍵。
     fn vocab_server(vocab_keys: Option<&'static str>) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        let mut info = json!({"data_sha256": "x"});
+        if let Some(v) = vocab_keys {
+            info["vocab_keys"] = Value::from(v);
+        }
+        open_server(info)
+    }
+
+    /// open 回覆指定 info 的管道伺服器；記下收到的按鍵。
+    fn open_server(info: Value) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
         use std::io::{Read, Write};
         use std::os::windows::io::FromRawHandle;
         use windows::Win32::Storage::FileSystem::PIPE_ACCESS_DUPLEX;
@@ -1489,11 +1549,7 @@ mod tests {
                 file.read_exact(&mut body).unwrap();
                 let request: Value = serde_json::from_slice(&body).unwrap();
                 let reply = if request["op"] == "open" {
-                    let mut info = json!({"data_sha256": "x"});
-                    if let Some(v) = vocab_keys {
-                        info["vocab_keys"] = Value::from(v);
-                    }
-                    json!({"ok": true, "session": 7, "info": info})
+                    json!({"ok": true, "session": 7, "info": info.clone()})
                 } else if request["op"] == "handle" && request["req"]["type"] == "key" {
                     seen.lock().unwrap().push(request["req"]["key"].as_str().unwrap_or("").to_string());
                     json!({"ok": true, "snapshot": {"handled": true, "preedit": [{"text": "我", "style": "normal"}],
@@ -1508,6 +1564,23 @@ mod tests {
         });
         wait.recv_timeout(std::time::Duration::from_secs(2)).unwrap();
         (name, keys)
+    }
+
+    #[test]
+    fn candidate_font_size_follows_the_open_reply() {
+        // #396：設定改了引擎就重啟，重開 session 時 open 回報新的候選字字級；舊引擎沒有這一項時是 0（標準）。
+        for (info, want) in [
+            (json!({"candidate_font_size": "32"}), 32),
+            (json!({"candidate_font_size": "24"}), 24),
+            (json!({"candidate_font_size": "huge"}), 0),
+            (json!({}), 0),
+        ] {
+            let (name, _) = open_server(info.clone());
+            let mut s = Session::with_client(Client::with_pipe(&name));
+            assert_eq!(s.candidate_font_size(), 0, "還沒開 session 時畫標準大小");
+            assert!(s.key("j").ok);
+            assert_eq!(s.candidate_font_size(), want, "{info}");
+        }
     }
 
     #[test]

@@ -42,8 +42,11 @@ func TestToggleKeyDefaultAndSavedChoices(t *testing.T) {
 			t.Fatalf("設定程式的預設與目前值應一致：%+v", item)
 		}
 	}
-	// #117：Ctrl＋空白鍵是 Windows 繁中輸入法的系統熱鍵。
-	if !strings.HasSuffix(toggleKeyDescription, "也可以按 Ctrl＋空白鍵") {
+	// #117：Ctrl＋空白鍵是 Windows 繁中輸入法的系統熱鍵，寫在選「不用 Shift」時的提示（#362）。
+	if hint := valueHints("toggle-key")[ToggleNone]; !strings.Contains(hint, "Ctrl＋空白鍵") {
+		t.Fatal(hint)
+	}
+	if strings.Contains(toggleKeyDescription, "Ctrl") {
 		t.Fatal(toggleKeyDescription)
 	}
 }

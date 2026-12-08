@@ -9,7 +9,7 @@
 | `src/updater.rs` | 找出並啟動 `0c-update`、逾時、解析 JSON、匯出摘要；附單元測試 |
 | `src/main.rs` | 指令白名單、視窗、單一實例 |
 | `src/watch.rs` | 「我的詞彙」的即時同步：常駐 `0c-update vocab watch`、轉成 `vocab-changed` 事件、意外結束時重新連上 |
-| `ui/` | `index.html`、`app.css`、`app.js`；設定項目依契約動態產生。`vocab.js` 是「我的詞彙」頁，`models.js` 是「模型」頁，`personal-reset.js` 是「我的詞彙」頁「靈犀學到的」底下的「清除學習紀錄」，`update-mode.js` 是更新方式的顯示名稱與說明 |
+| `ui/` | `index.html`、`app.css`、`app.js`；設定項目依契約動態產生。`vocab.js` 是「我的詞彙」頁，`models.js` 是「模型」頁，`personal-reset.js` 是「我的詞彙」頁「靈犀學到的」底下的「清除學習紀錄」，`update-mode.js` 是更新方式的顯示名稱、下拉選單的選項與說明（#244、#340），`search.js` 是設定搜尋的比對、分組與標示（#363；畫面與鍵盤操作在 `app.js`） |
 | `test/` | `*_test.js`（`node --test`，不碰畫面的判斷）、`scroll_position_test.py`（Playwright 在 Chromium 跑真的頁面，背景更新保留捲動位置，#268；沒有 Chromium 就跳過）、`settings-update-test.ps1`（更新視窗驗收） |
 | `build.rs`、`capabilities/main.json` | 只有 `build.rs` 列出的指令能被前端呼叫，capability 只授權這些指令與事件監聽 |
 | `tauri.conf.json` | CSP：`default-src 'none'; script-src 'self'; style-src 'self'`；不載入任何遠端內容 |
@@ -21,7 +21,7 @@
 | 頁面（`--page`） | 項目 |
 |---|---|
 | 中英切換（`mode`） | 中英切換鍵、單按 Shift 的時限、開始時的中英模式、切換視窗後的中英模式、英文模式自動補字 |
-| 選字（`candidates`） | 選字方式（神經選字）、依前文選字、修改字詞的位置、選字後游標移到下一個字、選字排列、每頁候選數、選字鍵、按 Esc 清除整段組字、記住我選的字詞、候選窗的 Tab／空白鍵／Enter、候選方向鍵，另一張卡是模糊音總開關 |
+| 選字（`candidates`） | 選字方式（神經選字）、依前文選字、修改字詞的位置、選字後游標移到下一個字、選字排列、候選字大小、每頁候選數、選字鍵、按 Esc 清除整段組字、記住我選的字詞、候選窗的 Tab／空白鍵／Enter、候選方向鍵，另一張卡是模糊音總開關 |
 | 鍵盤與符號（`keyboard`） | 提交時補標點（Beta）、Shift＋空白、Shift＋Delete |
 
 中英混打、標點照微軟、所有符號鍵打半形、Ctrl＋標點打全形、標準注音排列都寫死在引擎，沒有設定；舊設定檔裡這些欄位照常讀得進來、存檔時保留，但不起作用（`internal/settings` 的 `retiredKeys`）。
@@ -31,6 +31,24 @@
 契約的項目帶 `disabled` 時（不用 Shift 時的開始模式與單按 Shift 的時限）開關反灰、畫成關閉，名稱旁顯示 `disabled_reason`，不在 Tab 順序裡；設定檔的值不動。造成停用的那一項（`disabled_by`）在別頁時，說明下面多一個「到「…」修改「…」」，按了切到那一頁並把焦點放在那一項；在同一頁不另外放。
 
 模糊音顯示一列總開關，預設開啟（四組 select），開啟時以同一次設定交易將四組近音都設為 select，關閉時全部設 off；沒有逐組控制或自動修正單選。舊設定只啟用部分配對或使用 auto 時，畫面視為開啟，載入不改寫；關閉再開啟才統一成四組 select。CLI 的逐組設定與原有檔案格式仍保留，未知欄位與唯讀保護沿用既有契約。
+
+## 選項提示（#362）
+
+每一項的說明只有一句話（契約的 `description`）。多選一的項目另有契約的 `value_hints`（`{值: 提示}`）：說明下面只顯示**目前選中那個選項**的提示，前面加選項名稱（「不用 Shift：改按 Ctrl＋空白鍵…」），改選後跟著換；選中的選項沒有提示就不顯示。單選群組以 `aria-describedby` 連到提示。設定項目沒有連到官網的「說明」連結，也沒有 F1。
+
+## 搜尋（#363）
+
+側邊欄最上面（品牌列下面、導覽上面）有一個搜尋框，每一頁都在。打字就列出符合的設定，選了跳到那一頁的那一項並標出來。搜尋是純前端：只用已經讀到的 `settings -json` 與 `status -json`，不為了搜尋多呼叫 `0c-update`。
+
+- **搜尋範圍**：設定名稱、一句說明、選項名稱（`value_labels`，沒有時是畫面自己的對照表）、選項提示（`value_hints`）與關鍵字（契約的 `keywords`：使用者會打、但名稱和說明裡沒有的詞，例如「熱鍵」「捲舌」「字體」，由 `internal/settings` 的 `keywords()` 提供）。開關的「開啟」「關閉」不算選項名稱。不搜尋「我的詞彙」裡使用者自己的詞（那一頁有自己的搜尋）。
+- **比對**：不分大小寫；全形英數與符號（Ｓｈｉｆｔ、＋）視為半形；前後空白忽略；用空白分開的多個詞要全部命中（各自可以在不同欄位）。
+- **結果頁**：有字就取代右邊的內容（蓋在目前的頁面上，`page` 不變）。照頁面分組，頁面順序同側邊欄，組內順序同那一頁由上到下（`itemsOnPage`，跟設定頁共用），不依相關度重排。每列是名稱、一句說明（命中的字用 `<mark>`）、目前的值與 ›；選項名稱、選項提示、關鍵字命中時各多一行。反灰停用的項目照樣列出，名稱旁是停用原因。側邊欄各頁旁標出命中的筆數，沒命中的頁面變淡。
+- 四組模糊音合成一筆「模糊音」，四組的關鍵字合在一起。更新頁的「更新方式」不是 `settings` 的項目，照一般項目列出。沒有設定項的頁面（總覽、我的詞彙、模型、更新、問題排解、關於）本身是一筆結果（`app.js` 的 `PAGE_ENTRIES`）；三個設定頁本身也是一筆結果，只比對頁名。
+- **鍵盤**：Ctrl＋F 聚焦搜尋框並全選。搜尋框有焦點時 ↑↓ 移動選取（到頭就停）、Enter 前往、Esc 清除搜尋並回到搜尋前的那一頁；搜尋框已經是空的時候，Esc 把焦點還給原本的位置。輸入法組字中（`isComposing`）不搜尋，↑↓、Enter、Esc 也留給輸入法。預設選取第一筆沒有停用的結果（`ZcSearch.firstEnabled`）。
+- **前往**：切到那一頁；那一項不在畫面裡才捲到中間，加外框與底色，約 2.5 秒後淡掉（`prefers-reduced-motion` 時直接移除）。焦點移到那一項的控制項；停用的項目有「到某頁修改」的連結就給它，否則放在那一列上。頁首上方出現「‹ 回到「…」的搜尋結果」。
+- **找不到**：「沒有符合的設定。」，卡片裡是「換個說法試試」加幾個可以點的關鍵字。
+
+比對、分組與標示在 `ui/search.js`（`test/search_test.js`）。
 
 ## 我的詞彙（0.2.0，#125）
 
@@ -91,7 +109,7 @@ python scripts\build_settings_windows.py --version <版本> --test
 - Windows 用 WebView2 Runtime（Windows 11 與近年的 Windows 10 內建，Evergreen 版）；缺少時由 `0c-update open-settings` 在啟動前偵測並說明。WebView2 的使用者資料夾放在 `%LOCALAPPDATA%\Zuin\settings-webview`，不另外建立以 identifier 命名的目錄。找不到 `0c-update` 時依序試 `ZC_UPDATER`、同資料夾（版本目錄）、`%LOCALAPPDATA%\Zuin\bin`（穩定副本）。匯出的狀態摘要把家目錄換成 `~`，連同 JSON 跳脫後的反斜線與正斜線寫法一起換。
 - 單一實例：已開著就聚焦既有視窗並切到要求的頁面。
 
-更新頁提供檢查更新、立即下載、背景下載加速及立即安裝。下載顯示實際百分比與已收到／總大小，每秒重讀執行狀態；核對和安裝顯示處理中的進度條。總覽與關於頁分開標示已安裝版本、目前執行的引擎及設定視窗版本，Windows 新外殼裝好後說明不必登出、已經開著的程式要重新開啟才會換成新版。後端命令及進度格式見 [JSON 契約實作](../../cmd/0c-update/contract.go)。
+更新頁提供檢查更新、立即下載、背景下載加速及立即安裝，按鈕下方是「更新方式」下拉選單（#340）：自動更新（建議）＝`0c-update mode auto`、下載後詢問＝`ask`（在背景下載並通知新版本，按「立即安裝」才更新）、手動更新＝`manual`（照排程檢查並通知新版本，不自己下載；按「立即下載」再按「立即安裝」），選到的那項底下一句說明。Rust 指令 `set_update_mode` 只接受 auto／ask／manual，對應 `0c-update mode <值> -json`；`status -json` 的 `features.update_mode` 為真才顯示選單，舊版 0c-update 照舊只列「更新方式」。更新頁每秒重畫，選單有焦點時先不重畫（離開時補畫），免得打開的選單被換掉。說明文字在 `ui/update-mode.js`（`test/update_mode_test.js`）。下載顯示實際百分比與已收到／總大小，每秒重讀執行狀態；核對和安裝顯示處理中的進度條。總覽與關於頁分開標示已安裝版本、目前執行的引擎及設定視窗版本，Windows 新外殼裝好後說明不必登出、已經開著的程式要重新開啟才會換成新版。後端命令及進度格式見 [JSON 契約實作](../../cmd/0c-update/contract.go)。
 
 Windows 完整更新視窗驗收另有 [`settings-update-test.ps1`](../windows/test/settings-update-test.ps1)：在沒有安裝的專用測試機，以隔離個人資料目錄、已簽章測試 HTTPS 索引和真套件驗證立即下載、共用並加速背景下載、手動安裝，以及裝好後總覽的版本說明（不要求登出）。測試使用 e2etest 更新器；互動視窗以管理員執行，所以不包含原生 UAC 同意／取消對話框的真人驗證。
 
@@ -104,5 +122,7 @@ Windows 完整更新視窗驗收另有 [`settings-update-test.ps1`](../windows/t
 「單按 Shift 的時限」（`shift-tap-ms`，`settings.json` 的 `shift_tap_ms`，#319）是一組單選：0.2／0.3／0.4／0.5／0.6 秒（選項名稱在 `value_labels`），預設 0.3 秒，排在「中英切換鍵」之後。中英切換鍵選「不用 Shift」時反灰，寫「不用 Shift 切換時不作用」。引擎讀設定、在 health 的 `shift_tap_ms` 回報，套用（引擎重啟）後外殼下一次單按 Shift 就照新的時限。
 
 「記住我選的字詞」（`personal-learning`，`settings.json` 的 `personal_learning`，#297）預設開啟，排在「選字」頁的按 Esc 清除整段組字之後、按鍵規則（候選窗的 Tab 起）之前。關閉時照常選字（神經選字、依前文選字、已學到的照用），只是不再記下新的選擇、英文單字和最近用過的符號；「我的詞彙」照常。引擎讀設定，套用後生效。
+
+「候選字大小」（`candidate-size`，`settings.json` 的 `candidate_size`，#396）三選一：標準（預設，原本的 18 點）、大（24）、特大（32），排在「選字」頁的「選字排列」下面。選了之後照常執行 `0c-update set candidate-size <值> -apply -json`，引擎重啟後在 health／open 回報 `candidate_font_size`，外殼下一次顯示候選窗就照新的字級。
 
 輸入設定的「選字後游標移到下一個字」（`advance-after-select`，`settings.json` 的 `advance_after_select`）預設關閉，選字後游標留在原處。開啟後從候選窗選好字（數字鍵、Enter、滑鼠都算），游標移到所選詞的後面，可以接著按 ↓ 改下一個字；修改游標前方字詞時往後移一個字（同新酷音的 autoShiftCur），游標在句尾時不動（#133）。符號、Emoji 與原樣注音本來就插入在游標處、游標停在它們後面。引擎讀設定，套用（引擎重啟）後生效，外殼不必改。

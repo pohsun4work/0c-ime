@@ -40,7 +40,7 @@ func installOnline(feed, channel string) error {
 		}
 	}
 	fmt.Printf("下載靈犀注音 %s（%.0f MB）…\n", f.Version, float64(asset.Size)/(1<<20))
-	dir, err := os.MkdirTemp("", "0c-install-")
+	dir, err := os.MkdirTemp(scratchRoot(), "0c-install-")
 	if err != nil {
 		return err
 	}
@@ -49,7 +49,7 @@ func installOnline(feed, channel string) error {
 	if err != nil {
 		return fmt.Errorf("下載：%w", err)
 	}
-	root, cleanup, err := update.Stage(archive, asset.SHA256, runtime.GOOS, runtime.GOARCH)
+	root, cleanup, err := update.StageIn(scratchRoot(), archive, asset.SHA256, runtime.GOOS, runtime.GOARCH)
 	if err != nil {
 		return err
 	}

@@ -410,6 +410,38 @@ func TestSettingsDocJSONShape(t *testing.T) {
 	if first["running"] != nil {
 		t.Errorf("running 未知時應是 null：%v", first["running"])
 	}
+	// 多選一的項目另帶 value_hints（{值: 提示}），沒有提示的項目不帶；不帶連到官網的 help_url。
+	for _, raw := range doc["items"].([]any) {
+		item := raw.(map[string]any)
+		key := item["key"].(string)
+		if _, has := item["help_url"]; has {
+			t.Errorf("%s 不該帶 help_url：%v", key, item["help_url"])
+		}
+		hints, has := item["value_hints"].(map[string]any)
+		switch key {
+		case "selection":
+			if len(hints) != 2 || !strings.Contains(hints["statistical"].(string), "不載入模型") {
+				t.Errorf("選字方式兩個選項各有提示：%v", item["value_hints"])
+			}
+		case "esc-clear":
+			if has {
+				t.Errorf("沒有提示的項目不帶 value_hints：%v", item)
+			}
+		}
+		// #363：搜尋用的關鍵字是字串陣列；選字方式找得到「AI」。
+		words, _ := item["keywords"].([]any)
+		found := false
+		for _, word := range words {
+			s, ok := word.(string)
+			if !ok || s == "" {
+				t.Errorf("%s 的 keywords 要是非空字串的陣列：%v", key, item["keywords"])
+			}
+			found = found || s == "AI"
+		}
+		if key == "selection" && !found {
+			t.Errorf("選字方式的 keywords 要有「AI」：%v", item["keywords"])
+		}
+	}
 }
 
 func TestClassifyMapsErrorsToStableCodes(t *testing.T) {

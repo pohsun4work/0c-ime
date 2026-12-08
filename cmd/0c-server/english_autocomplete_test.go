@@ -45,7 +45,7 @@ func testSavedEnglishAutocomplete(t *testing.T, full bool) {
 		if err := englishpack.Compile("../../data/english", filepath.Join(target, "english")); err != nil {
 			t.Fatal(err)
 		}
-		data, words = target, 82039 // 含 internal/englishpack/revise.tsv 加的縮寫、拿掉的 ck
+		data, words = target, 82068 // 官方詞頻包 82045 詞，加上 internal/englishpack/revise.tsv 的增刪
 	}
 	sock := testPipe("autocomplete")
 	config := settings.Default()

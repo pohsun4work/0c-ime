@@ -1,9 +1,11 @@
 package settings
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -530,5 +532,30 @@ func TestFuzzyAutoRoundTrips(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(path); strings.Contains(string(b), "z-zh") {
 		t.Fatalf("回到預設 select 不得留下欄位：%s", b)
+	}
+}
+
+// 選項的提示（#362）只給這一項真的有的值；沒有提示的項目不帶 value_hints。
+func TestValueHintsNameRealValues(t *testing.T) {
+	withHints := 0
+	for _, it := range Default().Items() {
+		for value := range it.ValueHints {
+			if !slices.Contains(it.Values, value) {
+				t.Errorf("%s 沒有 %q 這個值：%q", it.Key, value, it.ValueHints[value])
+			}
+		}
+		if len(it.ValueHints) > 0 {
+			withHints++
+		}
+		b, err := json.Marshal(it)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(b), `"value_hints"`) != (len(it.ValueHints) > 0) {
+			t.Errorf("%s：沒有提示時不帶 value_hints：%s", it.Key, b)
+		}
+	}
+	if withHints == 0 {
+		t.Fatal("沒有任何一項帶 value_hints")
 	}
 }
