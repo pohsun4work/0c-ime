@@ -64,11 +64,10 @@ func (s *Session) neuralMixedTone(act mixedToneAction, raw, key string, tone run
 	started := time.Now()
 	defer func() { s.mixedSpent += time.Since(started) }()
 	splits, rule := s.mixedSplits(act, raw, key, tone)
-	var texts []string
-	for _, sp := range splits {
-		for _, h := range sp.rows {
-			texts = append(texts, h.Text)
-		}
+	follow := s.followText()
+	texts := splitTexts(splits, key, follow)
+	if follow != "" && slices.ContainsFunc(texts, func(t string) bool { return !s.Rerank.FitsText(t) }) {
+		texts = splitTexts(splits, key, "") // 後文接上去太長、有評分器不認得的字：只比按鍵本身
 	}
 	if len(splits[rule].rows) == 0 || len(texts) < 2 {
 		return act, nil, math.Inf(1), true
@@ -118,6 +117,41 @@ func (s *Session) neuralMixedTone(act mixedToneAction, raw, key string, tone run
 		return act, &mixedRevisit{raw: raw, key: key, splits: splits, heads: heads, shown: best, gap: gap}, gap, true
 	}
 	return act, nil, gap, true
+}
+
+// splitTexts 是送給神經的各切法文字（順序同 splits 的 rows），每個後面接上 follow。照字面接空白的切法（win115␣）
+// 有後文時把空白接回去，同回頭比（revisitBetter）。
+func splitTexts(splits []mixedSplit, key, follow string) []string {
+	var texts []string
+	for _, sp := range splits {
+		for _, h := range sp.rows {
+			t := h.Text
+			if sp.literal && key == " " && follow != "" {
+				t += " "
+			}
+			texts = append(texts, t+follow)
+		}
+	}
+	return texts
+}
+
+// followText：句中重打時游標後面已經有的字（可是要2萬多 刪掉萬再打 j04 的 多），最多 mixedRevisitWindow 個字，
+// 同回頭比的後文；標點、空白照接，不佔名額。游標在最後是空字串。
+func (s *Session) followText() string {
+	end := s.cursor
+	for n := 0; end < len(s.syls) && n < mixedRevisitWindow; end++ {
+		if !s.breakAt(end) {
+			n++
+		}
+	}
+	return s.spanText(s.cursor, end-s.cursor)
+}
+
+// breakAt：at 是標點、空白或符號那種沒有讀音的格子，回頭比不算組字區多一格（revisitMixed）、後文不算一個字（followText）。
+func (s *Session) breakAt(at int) bool {
+	return s.literals[at] && !strings.ContainsFunc(string(s.syls[at]), func(r rune) bool {
+		return !unicode.IsPunct(r) && !unicode.IsSpace(r) && !unicode.IsSymbol(r)
+	})
 }
 
 // logSumExp 是 log(Σ exp(x))：同一種切法各同音字的機率加總。
@@ -188,7 +222,7 @@ func (s *Session) revisitMixed() {
 		return
 	}
 	for i, v := range s.mixedRevisits {
-		if len(s.syls) <= v.checked {
+		if !s.grownSince(v.checked) {
 			continue
 		}
 		left := mixedNeuralDeadline - s.mixedSpent - mixedRevisitReserve
@@ -206,6 +240,17 @@ func (s *Session) revisitMixed() {
 			return
 		}
 	}
+}
+
+// grownSince：組字區比上次比的時候（checked 格）多了有讀音的字。多出來的全是標點、空白時不算，等下一個字再一起比、不算一次
+// （我要2j04，不是3萬 打到 3萬 才把 斷 改成 2萬：只是晚一個字比，不會少比）；P8 起標點那鍵已經整句重排，不再疊上回頭比。
+func (s *Session) grownSince(checked int) bool {
+	for at := checked; at < len(s.syls); at++ {
+		if !s.breakAt(at) {
+			return true
+		}
+	}
+	return false
 }
 
 // revisitBetter 帶著後文比 v 一次（算一次 seen），回傳贏過畫面上的樣子的切法。
@@ -305,8 +350,8 @@ func (s *Session) replaceMixed(v *mixedRevisit, sp mixedSplit) {
 	if sp.literal {
 		s.insertMixedPrefix(v.raw+v.key, false, false)
 	} else {
-		s.insertMixedPrefix(v.raw[:sp.at], false, false)
-		s.insertMixedSyllables(sp.syls, v.raw[sp.at:]+v.key)
+		s.insertMixedRun(v.raw[:sp.at], false, sp.syls, v.raw[sp.at:]+v.key, true)
+		s.markJudged(v.start, v.raw[:sp.at])
 	}
 	s.allowRerank = allow
 	for _, o := range s.mixedRevisits {
@@ -412,8 +457,8 @@ func (s *Session) mixedNeuralWanted(act mixedToneAction, raw, key string) bool {
 	if full := s.literalNumberBefore() + strings.TrimSuffix(raw+key, " "); act.kind != mixedToneSyllable && numberLike(full) && strings.ContainsAny(full, ".,:/-") {
 		return false
 	}
-	// 數字鍵緊接在中文後面、規則整串組成中文的照規則（帶個 10␣ 是 班、可是要 2j04 是 斷）：要數字多半用數字鍵盤打。
-	if act.kind == mixedToneSyllable && act.at == 0 && raw[0] >= '0' && raw[0] <= '9' && s.mixedAfterChinese() {
+	// 純數字緊接在中文後面、規則整串組成中文的照規則（帶個 10␣ 是 班、上 10␣ 是 上班）；後面有注音字母的（可是要 2j04 的 斷 對 2萬）照樣問。
+	if act.kind == mixedToneSyllable && act.at == 0 && raw[0] >= '0' && raw[0] <= '9' && !strings.ContainsFunc(raw, unicode.IsLetter) && s.mixedAfterChinese() {
 		return false
 	}
 	if !strings.ContainsFunc(raw, unicode.IsLetter) {

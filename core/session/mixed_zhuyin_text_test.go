@@ -1,6 +1,7 @@
 package session
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/0c-biggo/0c-ime/core/english"
@@ -57,13 +58,13 @@ func TestMixedLoneInitialSpaceKeepsZhuyin(t *testing.T) {
 		t.Fatalf("x␣␣ 應為 ㄌ＋空白：%q", snap.Text())
 	}
 
-	// 留下的注音按 ↓：第一項是它，第二項是原按鍵（含空白，比照 #162 的 20␣），選了變回英文字母與空白。
+	// 留下的注音按 ↓：第一項是它，接著是原按鍵（含空白，比照 #162 的 20␣），選了變回英文字母與空白；單一注音不列其他聲調（P8）。
 	s = zhuyinTextSession()
 	keys(s, "c", " ")
 	s.Handle(proto.Request{Type: proto.Cursor, To: 0})
 	items := downItems(key(s, proto.KeyDown))
-	if len(items) < 3 || items[0] != "ㄏ" || items[1] != "c " || items[2] != "ㄏˊ" {
-		t.Fatalf("ㄏ 按 ↓ 應為 ㄏ、c␣、ㄏˊ…：%q", items)
+	if !slices.Equal(items, []string{"ㄏ", "c "}) {
+		t.Fatalf("ㄏ 按 ↓ 應為 ㄏ、c␣：%q", items)
 	}
 	if snap := s.Handle(proto.Request{Type: proto.Select, Index: 1}); snap.Text() != "c " {
 		t.Fatalf("選原按鍵：%q", snap.Text())
@@ -160,11 +161,11 @@ func TestMixedLiteralPhoneticKeyDownOffersSymbol(t *testing.T) {
 		}
 	}
 
-	// 數字的一部分不加。
+	// 數字的一部分不加：清單只剩 2 自己，↓ 不開（P8）。
 	s = zhuyinTextSession()
 	keys(s, "2", "0", "2", "6", " ")
 	s.Handle(proto.Request{Type: proto.Cursor, To: 0})
-	if items := downItems(key(s, proto.KeyDown)); len(items) != 1 || items[0] != "2" {
-		t.Fatalf("2026 的 2 不加注音：%q", items)
+	if snap := key(s, proto.KeyDown); snap.Candidates != nil || snap.Text() != "2026 " {
+		t.Fatalf("2026 的 2 不加注音、↓ 不開：%q %q", snap.Text(), downItems(snap))
 	}
 }

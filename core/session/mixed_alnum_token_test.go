@@ -113,7 +113,7 @@ func TestMixedKnownTokenKeysSecond(t *testing.T) {
 		s := alnumTokenSession()
 		mixedType(s, tc.keys)
 		snap := key(s, proto.KeyDown)
-		got := itemTexts(snap)
+		got := downItems(snap)
 		if len(got) < 2 || got[0] != tc.shown || got[1] != tc.keys {
 			t.Fatalf("%q 的 ↓：%q", tc.keys, got)
 		}
@@ -125,7 +125,7 @@ func TestMixedKnownTokenKeysSecond(t *testing.T) {
 	// 一般的字不受影響：原按鍵照舊排在同音字後面。
 	s := alnumTokenSession()
 	mixedType(s, "sp4")
-	got := itemTexts(key(s, proto.KeyDown))
+	got := downItems(key(s, proto.KeyDown))
 	if len(got) < 2 || got[1] == "sp4" {
 		t.Errorf("sp4 的 ↓ 不該把原按鍵排第二：%q", got)
 	}
@@ -139,7 +139,7 @@ func TestMixedAlnumTokenOffersChinese(t *testing.T) {
 		s := alnumTokenSession()
 		mixedType(s, tc.keys)
 		snap := key(s, proto.KeyDown)
-		got := itemTexts(snap)
+		got := downItems(snap)
 		id := slices.Index(got, tc.want)
 		if len(got) < 2 || got[0] != tc.keys || id < 0 {
 			t.Fatalf("%q 的 ↓：%q", tc.keys, got)
@@ -187,7 +187,7 @@ func TestMixedTokenPickedBackIsLearned(t *testing.T) {
 		now += 86400 * int64(day+1)
 		mixedType(s, "mp3")
 		snap := key(s, proto.KeyDown)
-		if got := itemTexts(snap); len(got) > 1 && got[0] != "允" {
+		if got := downItems(snap); len(got) > 1 && got[0] != "允" {
 			t.Fatalf("第 %d 天還沒學會前應先出中文：%q", day, got)
 		}
 		s.Handle(proto.Request{Type: proto.Select, Index: snap.Candidates.Items[1].ID})

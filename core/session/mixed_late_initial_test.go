@@ -68,7 +68,7 @@ func TestMixedLateDigitInitialKeepsKeys(t *testing.T) {
 	s := lateInitialSession()
 	mixedType(s, "k27")
 	snap := key(s, proto.KeyDown)
-	got := itemTexts(snap)
+	got := downItems(snap)
 	id := slices.Index(got, "k27")
 	if len(got) == 0 || got[0] != "的" || id < 0 {
 		t.Fatalf("k27 的 ↓：%q", got)
@@ -116,12 +116,12 @@ func TestMixedLateDigitInitialPickedBackIsLearned(t *testing.T) {
 		now += 86400 * int64(day+1)
 		mixedType(s, "i16")
 		snap := key(s, proto.KeyDown)
-		for snap.Candidates != nil && !slices.Contains(itemTexts(snap), "i16") && snap.Candidates.Page+1 < snap.Candidates.Pages {
+		for snap.Candidates != nil && !slices.Contains(downItems(snap), "i16") && snap.Candidates.Page+1 < snap.Candidates.Pages {
 			snap = key(s, proto.KeyPageDown)
 		}
-		id := slices.Index(itemTexts(snap), "i16")
+		id := slices.Index(downItems(snap), "i16")
 		if id < 0 {
-			t.Fatalf("第 %d 天的 ↓ 找不到 i16：%q", day, itemTexts(snap))
+			t.Fatalf("第 %d 天的 ↓ 找不到 i16：%q", day, downItems(snap))
 		}
 		s.Handle(proto.Request{Type: proto.Select, Index: snap.Candidates.Items[id].ID})
 		if got := key(s, proto.KeyEnter).Commit; got != "i16" {
