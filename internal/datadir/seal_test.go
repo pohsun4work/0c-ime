@@ -77,7 +77,7 @@ func TestSealDirKeepsPackLoadable(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(dir, "english/manifest.json")); !bytes.Equal(b, englishManifest) {
 		t.Fatal("English manifest must stay unchanged")
 	}
-	if e, err := Open(dir); err != nil || e.English.Len() == 0 {
+	if e, err := Open(dir); err != nil || !e.English.Ranked() {
 		t.Fatalf("sealed pack: %v", err)
 	}
 	if b, err := englishpack.LoadBigrams(filepath.Join(dir, "english"), unseal); err != nil || b.Len() == 0 {

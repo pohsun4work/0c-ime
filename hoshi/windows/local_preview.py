@@ -4,7 +4,8 @@
 套件是未簽章的 internal-preview（scripts/package_windows.py --preview）。版號是 fork 最新 release 再加一段：
 還沒發過時是 0.2.13-hoshi.0.1、.0.2…，發過 0.2.13-hoshi.1 之後是 0.2.13-hoshi.1.1…，都排在下一個 release 之前，
 release 發布後自動更新照常蓋過本機版。
-字典取官方同版本的原始碼 tarball；neural/ 沿用已安裝版本的那份（prepare_neural 要在 Linux 編 bytecode）。
+字典取官方同版本的原始碼 tarball；neural/ 的 Python 與執行環境沿用已安裝版本的那份（prepare_neural 要在 Linux 編 bytecode），
+模型取官方同版本的模型 tarball（字典換過時配對跟著換）。
 
 打包完在 build\\local-preview\\ 留下 install.ps1（local_install.ps1 的複本），會跳 UAC 安裝；-Rollback 退回上一版。
 
@@ -14,11 +15,12 @@ release 發布後自動更新照常蓋過本機版。
 import argparse
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import time
 import zipfile
 
@@ -72,6 +74,7 @@ def ensure_data(tag, receipt):
 
 def ensure_neural(tag, receipt, data):
     """依安裝收據逐檔複製已安裝版本的 neural/ 並核對雜湊，執行期多出來的檔案不會帶進套件；快取以配對的字典區分。
+    模型換成官方 tag 模型 tarball 裡的（copy_installed_neural）。
     worker 換成這個 checkout 的版本（同 hf_models.replace_models）：worker 以 -B 從原始碼執行，不必重編 bytecode。"""
     target = OUT / "neural" / digest(data / "manifest.json")[:12]
     if not target.is_dir():
@@ -85,10 +88,6 @@ def copy_installed_neural(tag, receipt, data, target):
     if receipt is None:
         raise ValueError("這台沒有安裝靈犀注音，取不到 neural/")
     source = ZUIN / receipt["directory"]
-    try:
-        prepare_data_manifest(data, source / "neural")
-    except ValueError as error:
-        raise ValueError(f"已安裝的 {receipt['version']} 跟這個 checkout 的字典不配對（{error}）；先裝 {tag} 的官方版或 fork 版") from None
     stage = target.with_name(target.name + ".partial")
     shutil.rmtree(stage, ignore_errors=True)
     for name, sha in receipt["files"].items():
@@ -99,6 +98,15 @@ def copy_installed_neural(tag, receipt, data, target):
         shutil.copy2(source / name, dest)
         if digest(dest) != sha:
             raise ValueError(f"已安裝的檔案跟安裝收據不符：{name}")
+    _, models = fetch_assets.download(tag, ROOT / "build/cache/releases")
+    if models is not None:
+        with tarfile.open(models) as archive:
+            for member in archive:
+                parts = PurePosixPath(member.name).parts  # <版本>/models/<select|punct>/<檔名>
+                if len(parts) == 4 and parts[1] == "models" and member.isfile():
+                    with archive.extractfile(member) as model, (stage / parts[2] / parts[3]).open("wb") as dest:
+                        shutil.copyfileobj(model, dest)
+    prepare_data_manifest(data, stage)
     stage.rename(target)
 
 

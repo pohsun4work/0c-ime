@@ -1,48 +1,37 @@
 package english
 
 import (
-	"cmp"
+	"errors"
 	"slices"
 )
 
-// Revised 回傳加上 add、拿掉 remove、改用 prior 排序的字典。不推薦的標記照舊，加進來的詞照常推薦；
-// NearCommon 照樣看原本的先驗。原本是詞頻字典時，Mixed 照樣藏只來自語料的短詞（#358）。
-func (d *Dictionary) Revised(add, remove []string, prior func(text string) float64) *Dictionary {
-	if d == nil {
-		return nil
+// AddedWeight 是 Revised 加進來、原本不在字典裡的詞的權重：ESDB size 50 的常用詞那一級（englishpack 的 esdbRankedWeight）。
+const AddedWeight = 39
+
+// Revised 回傳加上 add、拿掉 remove 的詞頻字典，其餘詞的權重、寫法、縮寫與台灣常用英文照舊。
+// 加進來的詞照常推薦，混打也認得（不算只來自語料的詞）；原本就有的保留權重。只接受桌面的詞頻字典（NewRanked、資料包格式 2）。
+func (d *Dictionary) Revised(add, remove []string) (*Dictionary, error) {
+	if !d.Ranked() || d.col != nil {
+		return nil, errors.New("只能修改詞頻字典")
 	}
-	words := make([]Word, 0, len(d.words)+len(add))
-	var blocked []string
+	entries := make([]Entry, 0, len(d.words)+len(add))
 	for i, w := range d.words {
 		if slices.Contains(remove, w.Text) {
 			continue
 		}
-		words = append(words, Word{w.Text, prior(w.Text)})
-		if d.noSuggest[i] && !slices.Contains(add, w.Text) {
-			blocked = append(blocked, w.Text)
+		e := Entry{Text: w.Text, Weight: w.Weight, NoSuggest: d.noSuggest[i], Protected: d.protected[i], CorpusOnly: d.corpusOnly[i]}
+		if common := d.common(i); common != w.Text {
+			e.Display = common
 		}
+		if slices.Contains(add, w.Text) {
+			e.NoSuggest, e.CorpusOnly = false, false
+		}
+		entries = append(entries, e)
 	}
 	for _, text := range add {
-		words = append(words, Word{text, prior(text)})
-	}
-	r := NewFiltered(words, blocked)
-	r.priors = cmp.Or(d.priors, d)
-	if d.Ranked() {
-		// 詞頻字典的混打視圖（Mixed）照樣藏只來自語料的短詞；加進來的詞不藏。
-		corpus := map[string]bool{}
-		for i, w := range d.words {
-			if d.corpusOnly[i] && !slices.Contains(add, w.Text) {
-				corpus[w.Text] = true
-			}
+		if _, ok := d.lookup(text); !ok {
+			entries = append(entries, Entry{Text: text, Weight: AddedWeight})
 		}
-		r.corpusOnly = make([]bool, len(r.words))
-		for i, w := range r.words {
-			r.corpusOnly[i] = corpus[w.Text]
-		}
-		r.buildMixed()
 	}
-	return r
+	return NewRanked(entries)
 }
-
-// PriorsRanked：NearCommon 看的先驗是詞頻字典（Revised 換過排序的也算）。
-func (d *Dictionary) PriorsRanked() bool { return d != nil && cmp.Or(d.priors, d).Ranked() }

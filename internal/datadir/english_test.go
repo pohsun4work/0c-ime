@@ -152,8 +152,7 @@ func TestFullEnglishPackEnglishModeTabCompletionAndCorrection(t *testing.T) {
 	}
 	e.EnglishAutocomplete = true
 	for _, tc := range []struct{ typed, want string }{
-		// fork：補全照 wordfreq 詞頻排序（englishpack.Revise），官方詞頻包的常見寫法（iphone → iPhone）不用
-		{"hel", "help"}, {"recieve", "receive"}, {"teh", "the"},
+		{"hel", "help"}, {"recieve", "receive"}, {"teh", "the"}, {"iphone", "iPhone"}, {"monday", "Monday"},
 		{"configuraton", "configuration"}, {"notifcation", "notification"},
 		{"RECIEVE", "RECEIVE"}, {"Recieve", "Receive"},
 	} {

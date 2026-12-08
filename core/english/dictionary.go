@@ -31,7 +31,6 @@ type Dictionary struct {
 	words     []Word
 	nodes     []trieNode
 	noSuggest []bool
-	priors    *Dictionary // Revised 換過詞表與排序時，門檻（NearCommon）照樣看原本的先驗
 	// 以下只有詞頻字典（NewRanked、資料包格式 2，ranked.go）才有；舊字典都是零值，行為不變。
 	ranked      bool
 	protected   []bool              // 台灣常用英文：照打、不自動修正
@@ -220,9 +219,6 @@ func (d *Dictionary) Corrections(typed string, limit int) []Candidate {
 func (d *Dictionary) NearCommon(typed string, minimumPrior float64) bool {
 	if minimumPrior <= 0 || math.IsNaN(minimumPrior) || math.IsInf(minimumPrior, 0) {
 		return false
-	}
-	if d != nil && d.priors != nil {
-		d = d.priors
 	}
 	return len(d.corrections(typed, 1, minimumPrior)) > 0
 }

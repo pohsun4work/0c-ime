@@ -63,15 +63,15 @@ func TestRepairUpdaterRebuildsOnceThenStopsAndNotifies(t *testing.T) {
 		t.Fatalf("first removal must be repaired silently: err=%v installs=%d notices=%d", err, f.installs, len(f.notices))
 	}
 
-	// 兩天後又被移除：同一個檔案會再被隔離，不再重建，改通知（附說明頁）。
+	// 兩天後又被移除：同一個檔案會再被隔離，不再重建，改通知（附處理方式）。
 	f.now = f.now.Add(48 * time.Hour)
 	f.quarantine(t)
 	err := repairUpdater(f.base, true, f.hooks())
 	if err == nil || f.installs != 1 || len(f.notices) != 1 {
 		t.Fatalf("repeated removal must stop and notify: err=%v installs=%d notices=%d", err, f.installs, len(f.notices))
 	}
-	if !strings.Contains(f.notices[0].Body, AntivirusHelpURL) {
-		t.Fatalf("notice must link the help page: %q", f.notices[0].Body)
+	if !strings.Contains(f.notices[0].Body, antivirusHelp) {
+		t.Fatalf("notice must say how to fix it: %q", f.notices[0].Body)
 	}
 	s, _ := autoupdate.Load(f.base)
 	if s.UpdaterBroken != problemUpdaterMissing {

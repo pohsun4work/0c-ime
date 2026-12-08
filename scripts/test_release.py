@@ -501,7 +501,6 @@ Successfully verified: 0c-update.exe
         self.assertIn("TERMS.md", text)
         self.assertIn("LICENSE", text)
         self.assertIn("legal/README.md", text)
-        self.assertIn("wordfreq 3.1.1", text)  # 英文詞頻編在 0c-server 裡
         self.assertIn("Apache License", text)
 
     def test_versions_match_updater_constraints(self):
