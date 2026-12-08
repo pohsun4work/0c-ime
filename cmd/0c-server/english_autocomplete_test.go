@@ -45,7 +45,14 @@ func testSavedEnglishAutocomplete(t *testing.T, full bool) {
 		if err := englishpack.CompileRanked("../../data/english", filepath.Join(target, "english")); err != nil {
 			t.Fatal(err)
 		}
-		data, words = target, 82563 // 詞頻包 82,559 詞，加上 internal/englishpack/revise.tsv 的增刪
+		d, _, err := englishpack.Load(filepath.Join(target, "english"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d, err = englishpack.Revise(d); err != nil {
+			t.Fatal(err)
+		}
+		data, words = target, d.Len()
 	}
 	sock := testPipe("autocomplete")
 	config := settings.Default()

@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/0c-biggo/0c-ime/core/decode"
+	"github.com/0c-biggo/0c-ime/core/layout"
 	"github.com/0c-biggo/0c-ime/core/lexicon"
 	"github.com/0c-biggo/0c-ime/core/lm"
 	"github.com/0c-biggo/0c-ime/core/personal"
@@ -40,15 +41,16 @@ func newTonelessSession(toneless bool) *Session {
 	return s
 }
 
-// typeBare 逐個送注音符號（symbol 請求，不經混打的英數判斷），不補聲調。
-// 聲調符號（ˊˇˋ˙）照打；空白是一聲。
+// typeBare 逐鍵打注音符號（標準排列），不補聲調：「ㄋㄧㄏㄠ」是 s u c l 四個鍵。
+// 聲調符號（ˊˇˋ˙）照打；空白打 " "。
 func typeBare(s *Session, zhuyinText string) proto.Snapshot {
 	var snap proto.Snapshot
 	for _, r := range zhuyinText {
-		if r == ' ' {
-			r = zhuyin.Tone1
+		k := " "
+		if r != ' ' {
+			k = string([]rune(layout.Standard.Keys(zhuyin.Syllable(string(r))))[0])
 		}
-		snap = s.Handle(proto.Request{Type: proto.Symbol, Symbol: string(r)})
+		snap = s.Handle(proto.Request{Type: proto.Key, Key: k})
 	}
 	return snap
 }

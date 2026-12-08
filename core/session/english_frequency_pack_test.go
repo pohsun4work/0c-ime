@@ -58,9 +58,8 @@ func TestMixedIgnoresShortCorpusWords(t *testing.T) {
 	}
 }
 
-// 英文模式補字：打完整個字按 Tab 改成常見寫法（iphone → iPhone、monday → Monday）。
-// fork 的混打只補至少多兩個字母的（小視窗只跳 feature 列的），整個字打完不改寫法。
-func TestTabGivesTheCommonSpellingOfAWholeWord(t *testing.T) {
+// fork 的混打 Tab 只補至少多兩個字母的詞（iph → iPhone、help → helpful），整個字打完不改寫法（小視窗只跳 feature 列的）。
+func TestMixedTabCompletesLongerWordsOnly(t *testing.T) {
 	dict := func() *english.Dictionary {
 		return rankedDictionary(t,
 			english.Entry{Text: "iphone", Display: "iPhone", Weight: 86}, english.Entry{Text: "iphones", Weight: 60},
@@ -84,6 +83,16 @@ func TestTabGivesTheCommonSpellingOfAWholeWord(t *testing.T) {
 		if s.mixedSuggestion() != "" {
 			t.Errorf("混打 %s 不該有建議：%q", keys, s.mixedSuggestion())
 		}
+	}
+}
+
+// 英文模式補字：打完整個字按 Tab 改成常見寫法（iphone → iPhone、monday → Monday）。
+func TestEnglishModeGivesTheCommonSpellingOfAWholeWord(t *testing.T) {
+	dict := func() *english.Dictionary {
+		return rankedDictionary(t,
+			english.Entry{Text: "iphone", Display: "iPhone", Weight: 86}, english.Entry{Text: "iphones", Weight: 60},
+			english.Entry{Text: "monday", Display: "Monday", Weight: 70}, english.Entry{Text: "hello", Weight: 74},
+			english.Entry{Text: "help", Weight: 80}, english.Entry{Text: "helpful", Weight: 60})
 	}
 	for _, tc := range []struct{ keys, want string }{{"iphone", "iPhone"}, {"monday", "Monday"}} {
 		s := autocompleteSession()

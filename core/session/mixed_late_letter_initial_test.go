@@ -110,7 +110,7 @@ func TestMixedLateLetterInitialKeepsKeys(t *testing.T) {
 	s := lateLetterSession()
 	mixedType(s, "ji38t6")
 	snap := key(s, proto.KeyDown)
-	got := itemTexts(snap)
+	got := texts(snap.Candidates.Items)
 	if len(got) < 2 || got[0] != "查" || got[1] != "8t6" {
 		t.Fatalf("我＋8t6 的 ↓：%q", got)
 	}
@@ -118,12 +118,4 @@ func TestMixedLateLetterInitialKeepsKeys(t *testing.T) {
 	if commit := key(s, proto.KeyEnter).Commit; commit != "我8t6" {
 		t.Errorf("選原按鍵後提交 %q", commit)
 	}
-}
-
-func itemTexts(snap proto.Snapshot) []string {
-	var out []string
-	for _, it := range snap.Candidates.Items {
-		out = append(out, it.Text)
-	}
-	return out
 }

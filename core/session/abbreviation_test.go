@@ -98,9 +98,13 @@ func TestAbbreviationLearnsLexiconReading(t *testing.T) {
 }
 
 // 手機的注音鍵盤送 symbol、QWERTY 送 key：共存時前者走聲調選填與簡拼，後者走混打。
+// symbolType 逐個送注音符號（symbol 請求，不經混打的英數判斷）；空白是一聲。
 func symbolType(s *Session, text string) proto.Snapshot {
 	var snap proto.Snapshot
 	for _, r := range text {
+		if r == ' ' {
+			r = zhuyin.Tone1
+		}
 		snap = s.Handle(proto.Request{Type: proto.Symbol, Symbol: string(r)})
 	}
 	return snap

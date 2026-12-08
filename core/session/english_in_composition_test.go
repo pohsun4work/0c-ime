@@ -25,7 +25,7 @@ func compositionEnglishSession() *Session {
 // typedWoXiang 打「我想」、單按 Shift 切到英文，組字留著。
 func typedWoXiang(t *testing.T, s *Session) {
 	t.Helper()
-	typeKeys(s, "ji3vu;3")
+	mixedType(s, "ji3vu;3")
 	if snap := s.Handle(proto.Request{Type: proto.Toggle}); snap.Text() != "我想" || snap.Mode != proto.ModeEnglish {
 		t.Fatalf("前置：%+v", snap)
 	}
@@ -87,11 +87,11 @@ func TestEnglishInCompositionCompletes(t *testing.T) {
 // 游標在組字中間也補字，只要游標左右不是英文字母或數字。
 func TestEnglishInCompositionMiddle(t *testing.T) {
 	s := compositionEnglishSession()
-	typeKeys(s, "ji3vu;3283u 2j04y4")
+	mixedType(s, "ji3vu;3283u 2j04y4")
 	s.Handle(proto.Request{Type: proto.Toggle})
 	key(s, proto.KeyLeft)
 	key(s, proto.KeyLeft) // 「一」後面
-	snap := typeKeys(s, "hel")
+	snap := mixedType(s, "hel")
 	if snap.Text() != "我想打一hel段自" || snap.Cursor.Rune != 7 || firstCandidate(snap) != "hello" || snap.EnglishPending {
 		t.Fatalf("組字中間補字：%+v", snap)
 	}
@@ -105,7 +105,7 @@ func TestEnglishInCompositionMiddle(t *testing.T) {
 	// 游標夾在英文字中間（te|st）或數字後面：在改一個已經打好的詞，照舊按原樣插入、不補字。
 	s = compositionEnglishSession()
 	typedWoXiang(t, s)
-	typeKeys(s, "test")
+	mixedType(s, "test")
 	key(s, proto.KeyLeft)
 	key(s, proto.KeyLeft)
 	if snap = key(s, "h"); !snap.Handled || snap.Text() != "我想tehst" || snap.Candidates != nil || s.englishWord {
@@ -116,17 +116,17 @@ func TestEnglishInCompositionMiddle(t *testing.T) {
 	key(s, "3")
 	key(s, " ") // 空白清掉 token 的限制，只剩左邊的字不是數字的條件
 	key(s, proto.KeyLeft)
-	if snap = typeKeys(s, "hel"); snap.Text() != "我想3hel " || snap.Candidates != nil {
+	if snap = mixedType(s, "hel"); snap.Text() != "我想3hel " || snap.Candidates != nil {
 		t.Fatalf("數字後面：%+v", snap)
 	}
 	// 游標右邊是英文字（|test）也一樣。
 	s = compositionEnglishSession()
 	typedWoXiang(t, s)
-	typeKeys(s, "test")
+	mixedType(s, "test")
 	key(s, proto.KeyHome)
 	key(s, proto.KeyRight)
 	key(s, proto.KeyRight) // 我想|test
-	if snap = typeKeys(s, "hel"); snap.Text() != "我想heltest" || snap.Candidates != nil {
+	if snap = mixedType(s, "hel"); snap.Text() != "我想heltest" || snap.Candidates != nil {
 		t.Fatalf("英文字前面：%+v", snap)
 	}
 }
@@ -148,18 +148,18 @@ func TestEnglishInCompositionBoundaries(t *testing.T) {
 	} {
 		s := compositionEnglishSession()
 		typedWoXiang(t, s)
-		typeKeys(s, "progr")
+		mixedType(s, "progr")
 		snap := key(s, tc.k)
 		if !snap.Handled || snap.Commit != "" || snap.Text() != tc.want || snap.Candidates != nil || s.englishWord {
 			t.Fatalf("%q：%+v", tc.k, snap)
 		}
-		snap = typeKeys(s, "hel")
+		snap = mixedType(s, "hel")
 		if (snap.Candidates == nil) != tc.blocks || snap.Text() != tc.want+"hel" {
 			t.Fatalf("%q 之後的 hel 補字=%v：%+v", tc.k, snap.Candidates != nil, snap)
 		}
 		if tc.blocks {
 			key(s, " ")
-			if snap = typeKeys(s, "hel"); snap.Candidates == nil {
+			if snap = mixedType(s, "hel"); snap.Candidates == nil {
 				t.Fatalf("%q：空白之後重新補字：%+v", tc.k, snap)
 			}
 		}
@@ -170,7 +170,7 @@ func TestEnglishInCompositionBoundaries(t *testing.T) {
 func TestEnglishInCompositionEnterAndTab(t *testing.T) {
 	s := compositionEnglishSession()
 	typedWoXiang(t, s)
-	typeKeys(s, "progr")
+	mixedType(s, "progr")
 	if snap := key(s, proto.KeyEnter); !snap.Handled || snap.Commit != "我想progr" {
 		t.Fatalf("Enter 不接受建議：%+v", snap)
 	}
@@ -180,11 +180,11 @@ func TestEnglishInCompositionEnterAndTab(t *testing.T) {
 	// 沒有建議時 Tab 吃掉不動作，英文字留著（#106）。
 	s = compositionEnglishSession()
 	typedWoXiang(t, s)
-	typeKeys(s, "zq")
+	mixedType(s, "zq")
 	if snap := key(s, proto.KeyTab); !snap.Handled || snap.Text() != "我想zq" || !s.englishWord {
 		t.Fatalf("沒有建議的 Tab：%+v", snap)
 	}
-	if snap := typeKeys(s, "x"); snap.Text() != "我想zqx" {
+	if snap := mixedType(s, "x"); snap.Text() != "我想zqx" {
 		t.Fatalf("Tab 之後繼續打：%+v", snap)
 	}
 }
@@ -193,7 +193,7 @@ func TestEnglishInCompositionEnterAndTab(t *testing.T) {
 func TestEnglishInCompositionUpDown(t *testing.T) {
 	s := compositionEnglishSession()
 	typedWoXiang(t, s)
-	snap := typeKeys(s, "pro")
+	snap := mixedType(s, "pro")
 	if snap = key(s, proto.KeyDown); !snap.Handled || snap.Candidates == nil || snap.Candidates.Highlight != 1 || snap.Text() != "我想pro" {
 		t.Fatalf("↓ 在英文候選裡移動：%+v", snap)
 	}
@@ -208,9 +208,9 @@ func TestEnglishInCompositionUpDown(t *testing.T) {
 
 	// Esc 關掉英文候選之後，回到「自」前面選「字」（#369 的回報），英文字已經是一般文字。
 	s = compositionEnglishSession()
-	typeKeys(s, "ji3vu;3283u 2j04y4")
+	mixedType(s, "ji3vu;3283u 2j04y4")
 	s.Handle(proto.Request{Type: proto.Toggle})
-	typeKeys(s, "progr")
+	mixedType(s, "progr")
 	if snap = key(s, proto.KeyEscape); !snap.Handled || snap.Candidates != nil || snap.Text() != "我想打一段自progr" {
 		t.Fatalf("Esc 關英文候選：%+v", snap)
 	}
@@ -242,7 +242,7 @@ func TestEnglishInCompositionWhileCandidatesOpen(t *testing.T) {
 		}
 	}
 	key(s, proto.KeyEscape)
-	if snap := typeKeys(s, "pro"); snap.Text() != "我想pro" || !englishCandidates(snap) {
+	if snap := mixedType(s, "pro"); snap.Text() != "我想pro" || !englishCandidates(snap) {
 		t.Fatalf("候選關掉後補字：%+v", snap)
 	}
 }
@@ -252,7 +252,7 @@ func TestEnglishInCompositionNavigation(t *testing.T) {
 	for _, k := range []string{proto.KeyLeft, proto.KeyRight, proto.KeyHome, proto.KeyEnd} {
 		s := compositionEnglishSession()
 		typedWoXiang(t, s)
-		typeKeys(s, "progr")
+		mixedType(s, "progr")
 		snap := key(s, k)
 		if !snap.Handled || snap.Candidates != nil || snap.Text() != "我想progr" || s.englishWord || snap.Commit != "" {
 			t.Fatalf("%s：%+v", k, snap)
@@ -265,10 +265,10 @@ func TestEnglishInCompositionNavigation(t *testing.T) {
 	// 移到中文之間再打，是新的英文字，照常補字。
 	s := compositionEnglishSession()
 	typedWoXiang(t, s)
-	typeKeys(s, "progr")
+	mixedType(s, "progr")
 	key(s, proto.KeyHome)
 	key(s, proto.KeyRight)
-	if snap := typeKeys(s, "hel"); snap.Text() != "我hel想progr" || !englishCandidates(snap) {
+	if snap := mixedType(s, "hel"); snap.Text() != "我hel想progr" || !englishCandidates(snap) {
 		t.Fatalf("移到中文之間：%+v", snap)
 	}
 }
@@ -277,7 +277,7 @@ func TestEnglishInCompositionNavigation(t *testing.T) {
 func TestEnglishInCompositionBackspace(t *testing.T) {
 	s := compositionEnglishSession()
 	typedWoXiang(t, s)
-	typeKeys(s, "progr")
+	mixedType(s, "progr")
 	key(s, proto.KeyTab)
 	for _, want := range []string{"我想progr", "我想prog", "我想pro", "我想pr", "我想p", "我想", "我"} {
 		if snap := key(s, proto.KeyBackspace); !snap.Handled || snap.Text() != want || snap.Commit != "" {
@@ -288,7 +288,7 @@ func TestEnglishInCompositionBackspace(t *testing.T) {
 		t.Fatal("英文字刪光了還留著狀態")
 	}
 	// 刪光再打，又是新的英文字。
-	if snap := typeKeys(s, "hel"); snap.Text() != "我hel" || !englishCandidates(snap) {
+	if snap := mixedType(s, "hel"); snap.Text() != "我hel" || !englishCandidates(snap) {
 		t.Fatalf("刪光再打：%+v", snap)
 	}
 }
@@ -299,7 +299,7 @@ func TestEnglishInCompositionEscape(t *testing.T) {
 		s := compositionEnglishSession()
 		s.EscKeepComposition = keep
 		typedWoXiang(t, s)
-		typeKeys(s, "progr")
+		mixedType(s, "progr")
 		if snap := key(s, proto.KeyEscape); !snap.Handled || snap.Candidates != nil || snap.Text() != "我想progr" {
 			t.Fatalf("keep=%v 第一次 Esc：%+v", keep, snap)
 		}
@@ -315,7 +315,7 @@ func TestEnglishInCompositionEscape(t *testing.T) {
 	// 已接受的建議：Esc 撤銷回打的字母並關候選。
 	s := compositionEnglishSession()
 	typedWoXiang(t, s)
-	typeKeys(s, "progr")
+	mixedType(s, "progr")
 	key(s, proto.KeyTab)
 	if snap := key(s, proto.KeyEscape); snap.Text() != "我想progr" || snap.Candidates != nil {
 		t.Fatalf("Esc 撤銷建議：%+v", snap)
@@ -326,12 +326,12 @@ func TestEnglishInCompositionEscape(t *testing.T) {
 func TestEnglishInCompositionToggleBack(t *testing.T) {
 	s := compositionEnglishSession()
 	typedWoXiang(t, s)
-	typeKeys(s, "progr")
+	mixedType(s, "progr")
 	snap := s.Handle(proto.Request{Type: proto.Toggle})
 	if snap.Mode != proto.ModeZhuyin || snap.Text() != "我想progr" || snap.Candidates != nil || s.englishWord {
 		t.Fatalf("切回注音：%+v", snap)
 	}
-	if snap = typeKeys(s, "ji3"); snap.Text() != "我想progr我" {
+	if snap = mixedType(s, "ji3"); snap.Text() != "我想progr我" {
 		t.Fatalf("接著打注音：%+v", snap)
 	}
 	if snap = key(s, proto.KeyEnter); snap.Commit != "我想progr我" {
@@ -354,21 +354,21 @@ func TestEnglishInCompositionPrivateAndPaused(t *testing.T) {
 	s = compositionEnglishSession()
 	typedWoXiang(t, s)
 	s.Handle(proto.Request{Type: proto.Pause, On: true})
-	if snap = typeKeys(s, "progr"); !snap.Handled || snap.Text() != "我想progr" || snap.Candidates != nil || s.englishWord {
+	if snap = mixedType(s, "progr"); !snap.Handled || snap.Text() != "我想progr" || snap.Candidates != nil || s.englishWord {
 		t.Fatalf("暫停：%+v", snap)
 	}
 
 	// 打到一半暫停：英文字變成一般文字，組字留著、不送出。
 	s = compositionEnglishSession()
 	typedWoXiang(t, s)
-	typeKeys(s, "progr")
+	mixedType(s, "progr")
 	if snap = s.Handle(proto.Request{Type: proto.Pause, On: true}); snap.Commit != "" || snap.Text() != "我想progr" || snap.Candidates != nil || s.englishWord {
 		t.Fatalf("打到一半暫停：%+v", snap)
 	}
 	// 打到一半變成私密欄位：候選收起，接著的字母按原樣插入。
 	s = compositionEnglishSession()
 	typedWoXiang(t, s)
-	typeKeys(s, "progr")
+	mixedType(s, "progr")
 	if snap = s.Handle(proto.Request{Type: proto.Key, Key: "a", Private: true}); !snap.Handled || snap.Text() != "我想progra" || snap.Candidates != nil {
 		t.Fatalf("打到一半變成私密欄位：%+v", snap)
 	}
@@ -383,11 +383,11 @@ func TestEnglishInCompositionPrivateAndPaused(t *testing.T) {
 // 學習：照自動補字的開關學，學習來源照 flushMixed 記下自行輸入或系統建議；「記住我選的字詞」關掉時不學（#297）。
 func TestEnglishInCompositionLearning(t *testing.T) {
 	commit := func(s *Session, keys ...string) string {
-		typeKeys(s, "ji3vu;3")
+		mixedType(s, "ji3vu;3")
 		s.Handle(proto.Request{Type: proto.Toggle})
 		for _, k := range keys {
 			if len(k) > 1 && k != proto.KeyTab {
-				typeKeys(s, k)
+				mixedType(s, k)
 			} else {
 				key(s, k)
 			}
@@ -435,7 +435,7 @@ func TestEnglishInCompositionLearning(t *testing.T) {
 	// #328 不變：英文模式單獨送出的一串（沒有中文）不學。
 	s = compositionEnglishSession()
 	s.Handle(proto.Request{Type: proto.Mode, On: true})
-	typeKeys(s, "widgetx")
+	mixedType(s, "widgetx")
 	key(s, proto.KeyEnter)
 	if len(s.model.Store.English) != 0 {
 		t.Fatalf("單獨送出的英文：%+v", s.model.Store.English)
@@ -458,12 +458,12 @@ func TestEnglishInCompositionNeverDeclinesAKey(t *testing.T) {
 	}
 	states := map[string]func(*Session){
 		"中文組字":     func(s *Session) {},
-		"英文字有候選":   func(s *Session) { typeKeys(s, "progr") },
-		"一個字母":     func(s *Session) { typeKeys(s, "p") },
-		"Esc 關掉候選": func(s *Session) { typeKeys(s, "progr"); key(s, proto.KeyEscape) },
-		"接受了建議":    func(s *Session) { typeKeys(s, "progr"); key(s, proto.KeyTab) },
-		"組字中間":     func(s *Session) { key(s, proto.KeyLeft); typeKeys(s, "hel") },
-		"中文候選開著":   func(s *Session) { typeKeys(s, "progr"); key(s, proto.KeyEscape); key(s, proto.KeyDown) },
+		"英文字有候選":   func(s *Session) { mixedType(s, "progr") },
+		"一個字母":     func(s *Session) { mixedType(s, "p") },
+		"Esc 關掉候選": func(s *Session) { mixedType(s, "progr"); key(s, proto.KeyEscape) },
+		"接受了建議":    func(s *Session) { mixedType(s, "progr"); key(s, proto.KeyTab) },
+		"組字中間":     func(s *Session) { key(s, proto.KeyLeft); mixedType(s, "hel") },
+		"中文候選開著":   func(s *Session) { mixedType(s, "progr"); key(s, proto.KeyEscape); key(s, proto.KeyDown) },
 	}
 	for name, setup := range states {
 		for _, preview := range []bool{false, true} {
@@ -479,12 +479,4 @@ func TestEnglishInCompositionNeverDeclinesAKey(t *testing.T) {
 			}
 		}
 	}
-}
-
-func typeKeys(s *Session, keys string) proto.Snapshot {
-	var snap proto.Snapshot
-	for _, k := range keys {
-		snap = key(s, string(k))
-	}
-	return snap
 }

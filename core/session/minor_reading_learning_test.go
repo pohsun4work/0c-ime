@@ -44,7 +44,7 @@ func newMinorReadingSession(toneless bool) *Session {
 func sendAlone(t *testing.T, s *Session, typed, want string, times int) {
 	t.Helper()
 	for range times {
-		typeBare(s, typed)
+		symbolType(s, typed)
 		if snap := key(s, proto.KeyEnter); snap.Commit != want {
 			t.Fatalf("%s 送出 %q，應為 %q", typed, snap.Commit, want)
 		}
@@ -80,7 +80,7 @@ func TestWordLearnedAloneDoesNotTakeOverItsMinorReading(t *testing.T) {
 				t.Errorf("單獨送出 %d 次「%s」之後 %s 的候選 %v，應與沒學過時相同 %v", times, c.word, c.typed, got, clean)
 			}
 			s.Handle(proto.Request{Type: proto.Cancel})
-			typeBare(s, c.typed)
+			symbolType(s, c.typed)
 			if snap := key(s, proto.KeyEnter); snap.Commit != c.want {
 				t.Errorf("單獨送出 %d 次「%s」之後 %s 按 Enter 送出 %q，應為 %q", times, c.word, c.typed, snap.Commit, c.want)
 			}
@@ -92,7 +92,7 @@ func TestWordLearnedAloneDoesNotTakeOverItsMinorReading(t *testing.T) {
 func TestWordLearnedAloneDoesNotStartSentenceByMinorReading(t *testing.T) {
 	s := newMinorReadingSession(true)
 	sendAlone(t, s, "ㄛ ", "喔", 10)
-	if snap := typeBare(s, "ㄨㄛㄕ"); snap.Text() != "我ㄕ" {
+	if snap := symbolType(s, "ㄨㄛㄕ"); snap.Text() != "我ㄕ" {
 		t.Errorf("打到 ㄨㄛㄕ 時組字是 %q，應為「我ㄕ」", snap.Text())
 	}
 	if snap := key(s, proto.KeyEnter); snap.Commit != "我是" {
@@ -169,21 +169,21 @@ func newTownshipSession() *Session {
 func TestMinorReadingCapSparesTonelessSyllableOfMajorReading(t *testing.T) {
 	const toned, toneless = "ㄩㄣˊㄌㄧㄣˊㄒㄧㄢˋㄒㄧㄤ ㄉㄠˋ", "ㄩㄣㄌㄧㄣㄒㄧㄢㄒㄧㄤㄉㄠ"
 	s := newTownshipSession()
-	typeBare(s, toneless)
+	symbolType(s, toneless)
 	if snap := key(s, proto.KeyEnter); snap.Commit != "雲林縣想到" {
 		t.Fatalf("測試詞庫：沒學過時不打聲調送出 %q，應為「雲林縣想到」", snap.Commit)
 	}
 	s = newTownshipSession()
-	typeBare(s, toned)
+	symbolType(s, toned)
 	if snap := key(s, proto.KeyEnter); snap.Commit != "雲林縣鄉道" {
 		t.Fatalf("測試詞庫：打聲調送出 %q，應為「雲林縣鄉道」", snap.Commit)
 	}
-	typeBare(s, toneless)
+	symbolType(s, toneless)
 	if snap := key(s, proto.KeyEnter); snap.Commit != "雲林縣鄉道" {
 		t.Errorf("學過「雲林縣鄉道」之後不打聲調送出 %q，應為「雲林縣鄉道」", snap.Commit)
 	}
 	// 照舊：明確打四聲 ㄒㄧㄤˋ 時「鄉」是次要讀音，學到的計數不算，還是「像」。
-	typeBare(s, "ㄩㄣˊㄌㄧㄣˊㄒㄧㄢˋㄒㄧㄤˋ")
+	symbolType(s, "ㄩㄣˊㄌㄧㄣˊㄒㄧㄢˋㄒㄧㄤˋ")
 	if snap := key(s, proto.KeyEnter); snap.Commit != "雲林縣像" {
 		t.Errorf("學過「雲林縣鄉道」之後打 ㄒㄧㄤˋ 送出 %q，應為「雲林縣像」", snap.Commit)
 	}

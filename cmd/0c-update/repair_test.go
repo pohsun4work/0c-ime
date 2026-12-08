@@ -70,7 +70,7 @@ func TestRepairUpdaterRebuildsOnceThenStopsAndNotifies(t *testing.T) {
 	if err == nil || f.installs != 1 || len(f.notices) != 1 {
 		t.Fatalf("repeated removal must stop and notify: err=%v installs=%d notices=%d", err, f.installs, len(f.notices))
 	}
-	if !strings.Contains(f.notices[0].Body, antivirusHelp) {
+	if !strings.Contains(f.notices[0].Body, antivirusHelp(f.base)) {
 		t.Fatalf("notice must say how to fix it: %q", f.notices[0].Body)
 	}
 	s, _ := autoupdate.Load(f.base)

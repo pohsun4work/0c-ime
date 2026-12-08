@@ -136,26 +136,30 @@
     return labels[value] || value;
   }
   const isToggle = (item) => (item.values || []).length === 2 && item.values.includes('off');
+  // 設定頁顯示的值：停用的開關畫成關閉（設定檔中的值不動）。
+  const shownValue = (item) => (item.disabled && isToggle(item) ? 'off' : item.value);
+  // 選項提示（契約的 value_hints）；沒有時是空字串。
+  function hintOf(item, value) {
+    const hints = item.value_hints;
+    return hints && Object.prototype.hasOwnProperty.call(hints, value) && typeof hints[value] === 'string' ? hints[value] : '';
+  }
 
-  // 契約的一個設定項目 → entry。值與選項名稱照設定頁顯示的（停用的開關畫成關閉）。
+  // 契約的一個設定項目 → entry。值與選項名稱照設定頁顯示的。
   // labels 是畫面自己的選項名稱對照表（契約沒給 value_labels 的項目用）。
   function itemEntry(item, page, labels) {
     const toggle = isToggle(item);
-    const shown = item.disabled && toggle ? 'off' : item.value;
-    const hints = item.value_hints && typeof item.value_hints === 'object' ? item.value_hints : {};
-    const hintOf = (value) => (Object.prototype.hasOwnProperty.call(hints, value) && typeof hints[value] === 'string' ? hints[value] : '');
     const options = (item.values || []).map((value) => {
       const name = valueLabel(item, value, labels);
-      return { value, name, label: toggle ? '' : name, hint: hintOf(value) };
+      return { value, name, label: toggle ? '' : name, hint: hintOf(item, value) };
     }).filter((option) => option.label || option.hint);
     return {
       id: 'item:' + item.key, kind: 'item', page, key: item.key,
       label: item.label || item.key, description: item.description || '', options,
       keywords: Array.isArray(item.keywords) ? item.keywords.filter((word) => typeof word === 'string' && word) : [],
-      value: valueLabel(item, shown, labels),
+      value: valueLabel(item, shownValue(item), labels),
       disabled: !!item.disabled, reason: item.disabled && item.disabled_reason ? item.disabled_reason : '',
     };
   }
 
-  window.ZcSearch = { fold, terms, ranges, pieces, match, search, firstEnabled, step, itemEntry };
+  window.ZcSearch = { fold, terms, ranges, pieces, match, search, firstEnabled, step, itemEntry, isToggle, shownValue, valueLabel, hintOf };
 })();

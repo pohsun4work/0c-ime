@@ -45,7 +45,7 @@ func newLoneSession() *Session {
 // loneCandidates 打一串注音（不補聲調）、按 ↓，回傳單字候選（不含最後的原樣注音）。
 func loneCandidates(t *testing.T, s *Session, zhuyinText string) []string {
 	t.Helper()
-	typeBare(s, zhuyinText)
+	symbolType(s, zhuyinText)
 	snap := key(s, proto.KeyDown)
 	if snap.Candidates == nil {
 		t.Fatalf("%s：↓ 應開候選：%+v", zhuyinText, snap.Preedit)
@@ -70,13 +70,13 @@ func TestLoneUntonedSyllableRanksByFrequency(t *testing.T) {
 		}
 		// 還沒開候選時組字條顯示、Enter 送出的也是同一個字。
 		s := newLoneSession()
-		typeBare(s, c.typed)
+		symbolType(s, c.typed)
 		if snap := key(s, proto.KeyEnter); snap.Commit != c.want[0] {
 			t.Errorf("%s 按 Enter 送出 %q，應為 %q", c.typed, snap.Commit, c.want[0])
 		}
 		// 手機的候選列：注音還沒完成時預覽的候選是同一份。
 		s = newLoneSession()
-		typeBare(s, c.typed)
+		symbolType(s, c.typed)
 		if list := s.PreviewPending(); list == nil || list.Items[0].Text != c.want[0] {
 			t.Errorf("%s 的預覽候選 %+v，第一個應為 %q", c.typed, list, c.want[0])
 		}
@@ -112,12 +112,12 @@ func TestUntonedSyllableWithNeighboursUsesLanguageModel(t *testing.T) {
 		{"ㄋㄧㄏㄠ", "你好", "好"},
 	} {
 		s := newLoneSession()
-		typeBare(s, c.typed)
+		symbolType(s, c.typed)
 		if snap := key(s, proto.KeyEnter); snap.Commit != c.want {
 			t.Errorf("%s 送出 %q，應為 %q", c.typed, snap.Commit, c.want)
 		}
 		s = newLoneSession()
-		typeBare(s, c.typed)
+		symbolType(s, c.typed)
 		key(s, proto.KeyRight) // 完成最後一個音節，游標在句尾
 		snap := s.Handle(proto.Request{Type: proto.Candidates, Length: 1})
 		if snap.Candidates == nil || snap.Candidates.Items[0].Text != c.first {
@@ -131,7 +131,7 @@ func TestLoneUntonedSyllableAfterConfirmedContextUsesLanguageModel(t *testing.T)
 	s := newLoneSession()
 	s.Opt.DocumentContextWeight = 1
 	s.Handle(proto.Request{Type: proto.Context, ContextEnabled: true})
-	typeBare(s, "ㄐㄧˇ")
+	symbolType(s, "ㄐㄧˇ")
 	snap := key(s, proto.KeyEnter)
 	if snap.Commit != "幾" || snap.ContextID == 0 {
 		t.Fatalf("送出 %q、前文代號 %d", snap.Commit, snap.ContextID)
@@ -155,9 +155,9 @@ func TestLoneUntonedSyllableAfterDigitKeepsSentenceStartOrder(t *testing.T) {
 // 標點把組字切成幾段，各段從句首算；只有一個不打聲調音節的那一段同樣照字的常用程度。
 func TestLoneUntonedSyllableAfterPunctuation(t *testing.T) {
 	s := newLoneSession()
-	typeBare(s, "ㄋㄧㄏㄠ")
+	symbolType(s, "ㄋㄧㄏㄠ")
 	key(s, proto.KeyCtrlComma)
-	typeBare(s, "ㄏㄠ")
+	symbolType(s, "ㄏㄠ")
 	if snap := key(s, proto.KeyEnter); snap.Commit != "你好，好" {
 		t.Fatalf("送出 %q", snap.Commit)
 	}
@@ -166,7 +166,7 @@ func TestLoneUntonedSyllableAfterPunctuation(t *testing.T) {
 // 選過的字照舊記得：單獨打 ㄏㄠ 選了號，下次單獨打 ㄏㄠ 就是號（個人的句首紀錄不受影響）。
 func TestLoneUntonedSyllableKeepsPersonalChoice(t *testing.T) {
 	s := newLoneSession()
-	typeBare(s, "ㄏㄠ")
+	symbolType(s, "ㄏㄠ")
 	snap := key(s, proto.KeyDown)
 	id := slices.Index(texts(snap.Candidates.Items), "號")
 	s.Handle(proto.Request{Type: proto.Select, Index: snap.Candidates.Items[id].ID})

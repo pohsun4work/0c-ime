@@ -45,9 +45,9 @@ func candidateKey(t *testing.T, snap proto.Snapshot, text string) string {
 // typedThenEnglish 打「我想打一段自」、單按 Shift 切英文、打 test，游標移回「自」前面：回報者想回頭改字的位置。
 func typedThenEnglish(t *testing.T, s *Session) {
 	t.Helper()
-	typeKeys(s, "ji3vu;3283u 2j04y4")
+	mixedType(s, "ji3vu;3283u 2j04y4")
 	s.Handle(proto.Request{Type: proto.Toggle})
-	typeKeys(s, "test")
+	mixedType(s, "test")
 	var snap proto.Snapshot
 	for range 5 {
 		snap = key(s, proto.KeyLeft)
@@ -60,22 +60,20 @@ func typedThenEnglish(t *testing.T, s *Session) {
 // 中英混打切到英文後，前面還沒送出的中文按 ↓ 照樣開候選（#369，同新酷音）；以前 ↓ 交給應用程式，
 // 宿主游標離開組字區、選不了字。選完繼續打的英文照舊接在組字裡。
 func TestEnglishModeDownSelectsKeptComposition(t *testing.T) {
-	for _, mixed := range []bool{true} {
-		s := sentenceSession()
-		typedThenEnglish(t, s)
-		snap := key(s, proto.KeyDown)
-		if !snap.Handled || snap.Mode != proto.ModeEnglish || snap.Text() != "我想打一段自test" {
-			t.Fatalf("mixed=%v 英文模式 ↓ 應開候選、不交給應用程式：%+v", mixed, snap)
-		}
-		snap = key(s, candidateKey(t, snap, "字"))
-		if !snap.Handled || snap.Candidates != nil || snap.Text() != "我想打一段字test" || snap.Mode != proto.ModeEnglish {
-			t.Fatalf("mixed=%v 數字鍵選字：%+v", mixed, snap)
-		}
-		key(s, proto.KeyEnd)
-		typeKeys(s, "ok")
-		if snap = key(s, proto.KeyEnter); snap.Commit != "我想打一段字testok" {
-			t.Fatalf("mixed=%v 選完繼續打英文再送出：%+v", mixed, snap)
-		}
+	s := sentenceSession()
+	typedThenEnglish(t, s)
+	snap := key(s, proto.KeyDown)
+	if !snap.Handled || snap.Mode != proto.ModeEnglish || snap.Text() != "我想打一段自test" {
+		t.Fatalf("英文模式 ↓ 應開候選、不交給應用程式：%+v", snap)
+	}
+	snap = key(s, candidateKey(t, snap, "字"))
+	if !snap.Handled || snap.Candidates != nil || snap.Text() != "我想打一段字test" || snap.Mode != proto.ModeEnglish {
+		t.Fatalf("數字鍵選字：%+v", snap)
+	}
+	key(s, proto.KeyEnd)
+	mixedType(s, "ok")
+	if snap = key(s, proto.KeyEnter); snap.Commit != "我想打一段字testok" {
+		t.Fatalf("選完繼續打英文再送出：%+v", snap)
 	}
 }
 
@@ -107,7 +105,7 @@ func TestEnglishModeCandidateKeys(t *testing.T) {
 	if snap := key(s, proto.KeyEscape); !snap.Handled || snap.Candidates != nil || snap.Text() != "我想打一段自test" {
 		t.Fatalf("Esc 關閉候選：%+v", snap)
 	}
-	typeKeys(s, "a1 ")
+	mixedType(s, "a1 ")
 	if snap := key(s, proto.KeyEnter); snap.Commit != "我想打一段a1 自test" {
 		t.Fatalf("候選關掉後照原樣插入：%+v", snap)
 	}
@@ -128,7 +126,7 @@ func TestEnglishModeDownWithoutCompositionGoesToTheApp(t *testing.T) {
 	}
 	// 送出之後也一樣。
 	s = sentenceSession()
-	typeKeys(s, "ji3")
+	mixedType(s, "ji3")
 	s.Handle(proto.Request{Type: proto.Toggle})
 	if snap := key(s, proto.KeyEnter); snap.Commit != "我" {
 		t.Fatalf("送出：%+v", snap)
@@ -160,13 +158,13 @@ func TestEnglishModeDownWhereverTheEnglishIs(t *testing.T) {
 					s.EnglishAutocomplete = true
 					s.English = english.New([]english.Word{{Text: "test", Weight: 100}, {Text: "testing", Weight: 80}})
 				}
-				typeKeys(s, "ji3vu;3283u 2j04y4")
+				mixedType(s, "ji3vu;3283u 2j04y4")
 				s.Handle(proto.Request{Type: proto.Toggle})
-				typeKeys(s, "test")
+				mixedType(s, "test")
 				want, left := "我想打一段自test", 4
 				if tail {
 					s.Handle(proto.Request{Type: proto.Toggle})
-					typeKeys(s, "ji3")
+					mixedType(s, "ji3")
 					s.Handle(proto.Request{Type: proto.Toggle}) // 回到英文模式
 					want, left = want+"我", 5
 				}

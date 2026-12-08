@@ -3,7 +3,6 @@
 package main
 
 import (
-	"archive/zip"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -14,7 +13,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"time"
@@ -226,37 +224,14 @@ func loadRules(path, feedVersion string) ([]update.FeedRule, error) {
 
 // releaseOf 從 Windows 套件 ZIP 讀出 release.json 的版本、通道與平台（不解壓其他檔案）。
 func releaseOf(path string) (*update.Release, error) {
-	z, err := zip.OpenReader(path)
+	r, err := update.PeekRelease(path)
 	if err != nil {
-		return nil, err
-	}
-	defer z.Close()
-	var data []byte
-	for _, f := range z.File {
-		if filepath.Base(f.Name) != "release.json" || strings.Count(strings.Trim(f.Name, "/"), "/") != 1 {
-			continue
-		}
-		rc, err := f.Open()
-		if err != nil {
-			return nil, err
-		}
-		data, err = io.ReadAll(io.LimitReader(rc, 1<<20))
-		rc.Close()
-		if err != nil {
-			return nil, err
-		}
-	}
-	if data == nil {
-		return nil, fmt.Errorf("找不到 release.json")
-	}
-	var r update.Release
-	if err := json.Unmarshal(data, &r); err != nil {
 		return nil, err
 	}
 	if r.Product != "0c" || !update.ValidVersion(r.Version) || r.OS != "windows" || r.Arch == "" {
 		return nil, fmt.Errorf("不支援的套件")
 	}
-	return &r, nil
+	return r, nil
 }
 
 // verify 以客戶端相同的信任根與規則讀取線上索引，並下載每個資產核對大小與 SHA-256。

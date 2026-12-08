@@ -399,10 +399,9 @@
     }
   }
 
-  // item.disabled：另一個設定讓這一項不起作用（不用 Shift 切換時的單按時限，#319），畫成不能改，開關畫成關閉；
+  // item.disabled：另一個設定讓這一項不起作用（不用 Shift 切換時的單按時限，#319），畫成不能改，開關畫成關閉（ZcSearch.shownValue）；
   // 設定檔中的值不動，條件解除後照舊。
-  const isToggle = (item) => (item.values || []).length === 2 && item.values.includes('off');
-  const shownValue = (item) => (item.disabled && isToggle(item) ? 'off' : item.value);
+  const { isToggle, shownValue, valueLabel, hintOf } = window.ZcSearch;
 
   function control(item, busy) {
     const values = item.values || [];
@@ -423,7 +422,7 @@
         h('input', {
           type: 'radio', name: item.key, value: v, checked: value === v, 'data-focus': item.key + ':' + v,
           onchange: () => change(item.key, v),
-        }), (item.value_labels && item.value_labels[v]) || VALUE[v] || v)));
+        }), valueLabel(item, v, VALUE))));
   }
 
   function itemRow(item, locked) {
@@ -441,11 +440,9 @@
 
   // 選項提示（#362）：多選一只顯示目前選中那個選項的提示（契約的 value_hints），換選項後跟著換；沒有提示的選項不顯示。
   function hintLine(item, shown) {
-    const hints = item.value_hints;
-    const text = hints && Object.prototype.hasOwnProperty.call(hints, shown) ? hints[shown] : null;
-    if (typeof text !== 'string' || !text) return null;
-    const label = (item.value_labels && item.value_labels[shown]) || VALUE[shown] || '';
-    return h('div', { class: 'hint', id: 'hint-' + item.key }, label ? h('strong', {}, label + '：') : null, text);
+    const text = hintOf(item, shown);
+    if (!text) return null;
+    return h('div', { class: 'hint', id: 'hint-' + item.key }, h('strong', {}, valueLabel(item, shown, VALUE) + '：'), text);
   }
 
   // ---- 中英切換、選字、鍵盤與符號（#207） ----

@@ -54,12 +54,12 @@ func TestPassiveCountsOnMinorReadingAreRemembered(t *testing.T) {
 		{"ㄐㄧㄢˋㄉㄨ ", "ㄐㄧㄢˋㄉㄨ ㄩˊ", "建都", "建督", "建都於"},
 	} {
 		s := newPassiveMinorSession()
-		if snap := typeBare(s, c.pair); snap.Text() != c.clean {
+		if snap := symbolType(s, c.pair); snap.Text() != c.clean {
 			t.Fatalf("測試詞庫：沒學過時 %s 是 %q，應為 %q", c.pair, snap.Text(), c.clean)
 		}
 		s.Handle(proto.Request{Type: proto.Cancel})
 		for range 3 {
-			typeBare(s, c.full)
+			symbolType(s, c.full)
 			if snap := key(s, proto.KeyEnter); snap.Commit != c.sentence {
 				t.Fatalf("測試詞庫：%s 送出 %q，應為 %q", c.full, snap.Commit, c.sentence)
 			}
@@ -67,7 +67,7 @@ func TestPassiveCountsOnMinorReadingAreRemembered(t *testing.T) {
 		if len(s.model.Store.Readings) != 0 {
 			t.Fatalf("測試前提：都是被動送出，沒有手選紀錄 %v", s.model.Store.Readings)
 		}
-		typeBare(s, c.pair)
+		symbolType(s, c.pair)
 		if snap := key(s, proto.KeyEnter); snap.Commit != c.want {
 			t.Errorf("被動送出三次「%s」之後 %s 送出 %q，應為 %q", c.sentence, c.pair, snap.Commit, c.want)
 		}
@@ -78,7 +78,7 @@ func TestPassiveCountsOnMinorReadingAreRemembered(t *testing.T) {
 func TestPassiveMinorCountsDoNotLeakToMajorReading(t *testing.T) {
 	s := newPassiveMinorSession()
 	for range 3 {
-		typeBare(s, "ㄆㄠˇㄉㄜ˙ㄎㄨㄞˋ")
+		symbolType(s, "ㄆㄠˇㄉㄜ˙ㄎㄨㄞˋ")
 		key(s, proto.KeyEnter)
 	}
 	m := s.model
@@ -113,12 +113,12 @@ func TestAlternatingTopReadingsShareLearning(t *testing.T) {
 		{"ㄅㄨˋㄏㄨㄟˋ", "ㄅㄨˊㄏㄨㄟˋ", "不惠"},
 	} {
 		s := newSession()
-		if snap := typeBare(s, c.other); snap.Text() != c.clean {
+		if snap := symbolType(s, c.other); snap.Text() != c.clean {
 			t.Fatalf("測試詞庫：沒學過時 %s 是 %q，應為 %q", c.other, snap.Text(), c.clean)
 		}
 		s.Handle(proto.Request{Type: proto.Cancel})
 		// 用 learn 這個讀音手選一次「不會」，之後照預設送出幾次。
-		typeBare(s, c.learn)
+		symbolType(s, c.learn)
 		key(s, proto.KeyDown)
 		key(s, proto.KeyTab) // ↓ 先開單字，Tab 換到詞
 		id := slices.Index(texts(s.snapshot().Candidates.Items), "不會")
@@ -128,7 +128,7 @@ func TestAlternatingTopReadingsShareLearning(t *testing.T) {
 		s.Handle(proto.Request{Type: proto.Select, Index: s.snapshot().Candidates.Items[id].ID})
 		key(s, proto.KeyEnter)
 		for range 3 {
-			typeBare(s, c.learn)
+			symbolType(s, c.learn)
 			if snap := key(s, proto.KeyEnter); snap.Commit != "不會" {
 				t.Fatalf("選過之後 %s 送出 %q，應為「不會」", c.learn, snap.Commit)
 			}
@@ -136,7 +136,7 @@ func TestAlternatingTopReadingsShareLearning(t *testing.T) {
 		if n := len(s.model.Store.BiReadings) + len(s.model.Store.UniReadings); n != 0 {
 			t.Errorf("同一級的讀音不另外記：%v %v", s.model.Store.BiReadings, s.model.Store.UniReadings)
 		}
-		typeBare(s, c.other)
+		symbolType(s, c.other)
 		if snap := key(s, proto.KeyEnter); snap.Commit != "不會" {
 			t.Errorf("用 %s 學過「不會」之後，%s 送出 %q，應為「不會」", c.learn, c.other, snap.Commit)
 		}
@@ -159,22 +159,22 @@ func TestLearnedWordDoesNotTakeOverItsRuleReading(t *testing.T) {
 		return New(personal.NewModel(lex, sys))
 	}
 	s := newSession()
-	if snap := typeBare(s, "ㄉㄡ ㄕˋ"); snap.Text() != "都是" {
+	if snap := symbolType(s, "ㄉㄡ ㄕˋ"); snap.Text() != "都是" {
 		t.Fatalf("測試詞庫：沒學過時 ㄉㄡ ㄕˋ 是 %q", snap.Text())
 	}
 	s.Handle(proto.Request{Type: proto.Cancel})
 	for range 5 {
-		typeBare(s, "ㄉㄨ ㄕˋ")
+		symbolType(s, "ㄉㄨ ㄕˋ")
 		if snap := key(s, proto.KeyEnter); snap.Commit != "都市" {
 			t.Fatalf("測試詞庫：ㄉㄨ ㄕˋ 送出 %q", snap.Commit)
 		}
 	}
-	typeBare(s, "ㄉㄡ ㄕˋ")
+	symbolType(s, "ㄉㄡ ㄕˋ")
 	if snap := key(s, proto.KeyEnter); snap.Commit != "都是" {
 		t.Errorf("學過「都市」（ㄉㄨ ㄕˋ）之後 ㄉㄡ ㄕˋ 送出 %q，應為「都是」", snap.Commit)
 	}
 	// 真的用 ㄉㄡ ㄕˋ 打「都市」的人（手選一次）照常學得到。
-	typeBare(s, "ㄉㄡ ㄕˋ")
+	symbolType(s, "ㄉㄡ ㄕˋ")
 	key(s, proto.KeyDown)
 	key(s, proto.KeyTab) // ↓ 先開單字，Tab 換到詞
 	id := slices.Index(texts(s.snapshot().Candidates.Items), "都市")
@@ -183,7 +183,7 @@ func TestLearnedWordDoesNotTakeOverItsRuleReading(t *testing.T) {
 	}
 	s.Handle(proto.Request{Type: proto.Select, Index: s.snapshot().Candidates.Items[id].ID})
 	key(s, proto.KeyEnter)
-	typeBare(s, "ㄉㄡ ㄕˋ")
+	symbolType(s, "ㄉㄡ ㄕˋ")
 	if snap := key(s, proto.KeyEnter); snap.Commit != "都市" {
 		t.Errorf("用 ㄉㄡ ㄕˋ 選過「都市」之後送出 %q，應為「都市」", snap.Commit)
 	}
@@ -213,7 +213,7 @@ func TestLegacyStoreUpgradeKeepsSelection(t *testing.T) {
 				t.Errorf("%s：%s（聲調選填 %v）的候選 %v，第一個應為 %q", when, c.typed, c.toneless, got, c.want)
 			}
 			s.Handle(proto.Request{Type: proto.Cancel})
-			typeBare(s, c.typed)
+			symbolType(s, c.typed)
 			if snap := key(s, proto.KeyEnter); snap.Commit != c.want {
 				t.Errorf("%s：%s（聲調選填 %v）送出 %q，應為 %q", when, c.typed, c.toneless, snap.Commit, c.want)
 			}
@@ -264,13 +264,13 @@ func TestTonelessLowerTierReadingCountsAsTyped(t *testing.T) {
 		return s
 	}
 	s := newSession()
-	typeBare(s, "ㄨㄟㄌㄜ")
+	symbolType(s, "ㄨㄟㄌㄜ")
 	if snap := key(s, proto.KeyEnter); snap.Commit != "未了" {
 		t.Fatalf("測試詞庫：沒學過時不打聲調送出 %q，應為「未了」", snap.Commit)
 	}
 	s = newSession()
 	for range 3 {
-		typeBare(s, "ㄨㄟˊㄌㄜ˙")
+		symbolType(s, "ㄨㄟˊㄌㄜ˙")
 		if snap := key(s, proto.KeyEnter); snap.Commit != "為了" {
 			t.Fatalf("測試詞庫：打聲調送出 %q，應為「為了」", snap.Commit)
 		}
@@ -278,12 +278,12 @@ func TestTonelessLowerTierReadingCountsAsTyped(t *testing.T) {
 	if got := s.model.Store.UniReadings["為"]; len(got) != 1 || got[0].Reading != personal.TopReading {
 		t.Fatalf("測試前提：為 的計數記在最高一級 %v", got)
 	}
-	typeBare(s, "ㄨㄟㄌㄜ")
+	symbolType(s, "ㄨㄟㄌㄜ")
 	if snap := key(s, proto.KeyEnter); snap.Commit != "為了" {
 		t.Errorf("用 ㄨㄟˊ 學過「為了」之後不打聲調送出 %q，應為「為了」", snap.Commit)
 	}
 	// 明確打四聲 ㄨㄟˋ 時「為」是低一級的讀音，ㄨㄟˊ 學到的不算：單打 ㄨㄟˋ 照舊是「未」。
-	typeBare(s, "ㄨㄟˋ")
+	symbolType(s, "ㄨㄟˋ")
 	if snap := key(s, proto.KeyEnter); snap.Commit != "未" {
 		t.Errorf("單打 ㄨㄟˋ 送出 %q，應為「未」", snap.Commit)
 	}

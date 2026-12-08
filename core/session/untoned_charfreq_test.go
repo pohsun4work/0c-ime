@@ -57,17 +57,17 @@ func TestLoneUntonedSyllableRanksByCharacterFrequency(t *testing.T) {
 			t.Errorf("%s 的候選 %v，應為 %v", c.typed, got, c.want)
 		}
 		s := newCharFreqSession()
-		typeBare(s, c.typed)
+		symbolType(s, c.typed)
 		if snap := key(s, proto.KeyDown); snap.Text() != c.want[0] {
 			t.Errorf("%s 開候選時組字條是 %q，應為 %q", c.typed, snap.Text(), c.want[0])
 		}
 		s = newCharFreqSession()
-		typeBare(s, c.typed)
+		symbolType(s, c.typed)
 		if snap := key(s, proto.KeyEnter); snap.Commit != c.want[0] {
 			t.Errorf("%s 按 Enter 送出 %q，應為 %q", c.typed, snap.Commit, c.want[0])
 		}
 		s = newCharFreqSession()
-		typeBare(s, c.typed)
+		symbolType(s, c.typed)
 		if list := s.PreviewPending(); list == nil || list.Items[0].Text != c.want[0] {
 			t.Errorf("%s 的預覽候選 %+v，第一個應為 %q", c.typed, list, c.want[0])
 		}
@@ -98,7 +98,7 @@ func TestLoneTonedSyllableKeepsWordFrequencyOrder(t *testing.T) {
 // 薩靠「披薩」這個詞排回第一個，見 decode 的 innerScores）。
 func TestUntonedSyllablesWithNeighboursIgnoreCharacterFrequency(t *testing.T) {
 	s := newCharFreqSession()
-	typeBare(s, "ㄆㄧㄙㄚ")
+	symbolType(s, "ㄆㄧㄙㄚ")
 	if snap := key(s, proto.KeyEnter); snap.Commit != "披薩" {
 		t.Fatalf("送出 %q，應為披薩", snap.Commit)
 	}
@@ -151,7 +151,7 @@ func newLearnedHaomaSession(t *testing.T) *Session {
 	}
 	s := New(personal.NewModel(lex, sys))
 	s.Toneless = true
-	typeBare(s, "ㄏㄠˋㄇㄚˇ")
+	symbolType(s, "ㄏㄠˋㄇㄚˇ")
 	if snap := key(s, proto.KeyEnter); snap.Commit != "號碼" {
 		t.Fatalf("送出 %q，應為號碼", snap.Commit)
 	}
@@ -162,7 +162,7 @@ func newLearnedHaomaSession(t *testing.T) *Session {
 // 修正前候選只比剛好一個字的詞，第一個是「好」，按 ↓ 再按 Enter 會把畫面上的「號」換掉。
 func TestLoneUntonedCandidatesStartWithTheShownCharacter(t *testing.T) {
 	s := newLearnedHaomaSession(t)
-	typeBare(s, "ㄏㄠ")
+	symbolType(s, "ㄏㄠ")
 	snap := key(s, proto.KeyDown)
 	if snap.Candidates == nil {
 		t.Fatalf("↓ 應開候選：%+v", snap.Preedit)
@@ -173,19 +173,19 @@ func TestLoneUntonedCandidatesStartWithTheShownCharacter(t *testing.T) {
 	}
 	// 沒開候選時 Enter 送出的是同一個字。
 	s = newLearnedHaomaSession(t)
-	typeBare(s, "ㄏㄠ")
+	symbolType(s, "ㄏㄠ")
 	if snap = key(s, proto.KeyEnter); snap.Commit != "號" {
 		t.Fatalf("送出 %q，應為號", snap.Commit)
 	}
 	// 手機的候選列同一份。
 	s = newLearnedHaomaSession(t)
-	typeBare(s, "ㄏㄠ")
+	symbolType(s, "ㄏㄠ")
 	if list := s.PreviewPending(); list == nil || list.Items[0].Text != "號" {
 		t.Fatalf("預覽候選 %+v，第一個應為號", list)
 	}
 	// 從候選選「好」照常可以換掉。
 	s = newLearnedHaomaSession(t)
-	typeBare(s, "ㄏㄠ")
+	symbolType(s, "ㄏㄠ")
 	snap = key(s, proto.KeyDown)
 	id := slices.Index(texts(snap.Candidates.Items), "好")
 	s.Handle(proto.Request{Type: proto.Select, Index: snap.Candidates.Items[id].ID})

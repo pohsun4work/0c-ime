@@ -4,7 +4,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/0c-biggo/0c-ime/core/decode"
 	"github.com/0c-biggo/0c-ime/core/lm"
 	"github.com/0c-biggo/0c-ime/core/personal"
 	"github.com/0c-biggo/0c-ime/core/zhuyin"
@@ -20,19 +19,15 @@ import (
 // 一段組字（標點、英數隔開的一段）只有一個音節、那個音節沒打聲調、又沒有任何前文時，這個字沒有別的線索：
 // 句首不看系統的句首配對，只照詞頻（loneScorer）；單字再改用含詞內的字頻（#374）。解碼、候選、補全與神經評分的
 // N-best 都經 configureDocumentContext 設定評分器，用的是同一套分數。組字條顯示的字還會看「以它開頭、學過的更長的詞」
-// （尾端前綴，學過「號碼」的人單打 ㄏㄠ 是「號」加上補全），候選只列剛好一個字的詞；兩者不同時候選把組字條上
-// 那個字排第一個（shownFirst，#377）。以下情形照舊，由語言模型決定：
+// （尾端前綴，學過「號碼」的人單打 ㄏㄠ 是「號」加上補全），候選只列剛好一個字的詞；候選第一個一律是組字條上的字
+// （session.go 的 shownFirst）。以下情形照舊，由語言模型決定：
 //
 //   - 這一段有兩個以上的音節（前後文在組字裡）。
 //   - 有已確認的文件前文、接在字面數字或字面英文詞後面（configureDocumentContext 前面幾項）。
 //   - 游標前是阿拉伯數字（#337）：句首配對偏向的正是這種位置，「3」後面的 ㄏㄠ 照舊是「號」。
-//   - 打了聲調的音節（含打了聲調的簡拼 ㄏˋ）：解碼、分數與候選的排法都不變；只有候選把組字條上那個字排第一個
-//     （shownFirst，#379，只打聲母的簡拼除外）。#380 曾讓它也照（照聲調分開的）字頻，0.2.17 候選版的閘門拿掉了：
-//     中英混打的「第2季」「漲3.21」，中文部分就是單獨一個打了聲調的音節，ㄉㄧˋ 變成「地」、ㄓㄤˇ 變成「長」
-//     （混打重播 22 萬段改壞 179、改對 26）。
-//   - 注音九宮格「自動切字」（nine_segment.go）：位置是鍵、不是音節，一個音節的鍵可以重切成兩個字，不算單獨一個音節。
+//   - 打了聲調的音節（含打了聲調的簡拼 ㄏˋ）：解碼與分數不變。字頻會讓中英混打的「第2季」「漲3.21」變成「地」「長」。
 //
-// 沒打聲調的簡拼（ㄏ、ㄧ）、九宮格按聲調鍵完成而聲調未指定的音節、漢語拼音沒打聲調的音節都算。
+// 沒打聲調的簡拼（ㄏ、ㄧ）也算。
 
 // loneScorer 在句首不看系統語言模型的句首配對（personal.Model.UnigramProb）；其他前詞照原模型。
 // 個人在句首的觀察照算：單獨打 ㄏㄠ 選過「號」的人，下次照樣是「號」。
@@ -78,18 +73,17 @@ func (m *loneScorer) HasContext(left string) bool {
 	return left == lm.BOS || m.Model.HasContext(left)
 }
 
-// loneBases 是 start 那個單獨、沒打聲調的音節裡，單字要照字頻查的讀音（不帶聲調）：一般只有打的那一個；注音九宮格、
-// 鍵位有歧義的排列是那串鍵的每個讀音。近音、觸控修正換出來的音不是打的音，不算。
+// loneBases 是 start 那個單獨、沒打聲調的音節裡，單字要照字頻查的讀音（不帶聲調）：打的那一個。近音、鄰鍵修正換出來的音
+// 不是打的音，不算。
 //
 // 簡拼分兩種：
 //
 //   - 打的注音本身就是完整音節（ㄨ*、ㄓ*、ㄧ*）：展開出來的音節（ㄨㄛ、ㄨㄟ……）用字頻，打的那個音節（ㄨ）照原來的
 //     單字詞頻。展開成其他音節要付成本（input.AbbreviationCost），那個成本是照單字詞頻校準的；打的音節的字也換成
 //     字頻（普遍高好幾倍）的話，整組會排到展開出來的常用字前面，ㄨ 的「我」「為」、ㄓ 的「這」、ㄧ 的「有」「要」
-//     掉出手機候選列的前幾格。這樣展開的字只會被別的展開的字超過，不會被打的音節的字超過。
+//     掉出候選的前幾格。這樣展開的字只會被別的展開的字超過，不會被打的音節的字超過。
 //   - 只打聲母（ㄉ*，loneInitial）：整列照原來的單字詞頻，不用字頻。單打一個聲母要的多半是虛詞（跟、但、都、被），
-//     它們幾乎都是單獨成詞，字頻會把常出現在詞裡的實詞（國、台、公）排到前面；手機用 PTT 開頭的字數過，三種算法
-//     前八格都變差。
+//     它們幾乎都是單獨成詞，字頻會把常出現在詞裡的實詞（國、台、公）排到前面。
 func (s *Session) loneBases(start int) []zhuyin.Syllable {
 	if s.loneInitial(start) {
 		return nil
@@ -132,30 +126,4 @@ func (s *Session) loneSyllable(start int) bool {
 // loneUntoned 回報從 start 開始的那一段組字是不是只有一個音節、而且沒打聲調。
 func (s *Session) loneUntoned(start int) bool {
 	return s.loneSyllable(start) && toneOpen(s.syls[start])
-}
-
-// shownFirst 把組字條上 pos 那個字排到單字候選的第一個（#377、#379）。只用在單獨一個音節，打沒打聲調都算：
-// 組字條（解碼）除了剛好一個字的詞，還看「以這個字開頭、更長的詞」的總量（尾端前綴），所以會顯示詞的開頭——
-// 學過「號碼」的人單打 ㄏㄠ 顯示「號」，沒有學習紀錄時 ㄧˋ 顯示「一」；候選只比剛好一個字的詞（ㄏㄠ「好」第一、
-// ㄧˋ「億」第一）。候選視窗是用來改組字條上那個字的，第一個要是它，不然按 ↓ 再按 Enter 會把畫面上的字換掉；
-// 其餘的順序不變。那個字不在候選裡（近音、自動修正、只在詞裡才有的讀音）時不動，
-// 由 shownReachable 接手（#381）。
-// 兩個以上的音節不套用，照原來的排法。
-func (s *Session) shownFirst(items []decode.Candidate, pos int) {
-	if !s.loneSyllable(pos) || s.loneInitial(pos) {
-		return // 只打聲母的簡拼整列照舊（loneBases）
-	}
-	shown := ""
-	for _, g := range s.path {
-		if g.Start == pos && g.End == pos+1 {
-			shown = g.Word
-		}
-	}
-	at := slices.IndexFunc(items, func(c decode.Candidate) bool { return c.Entry.Surface == shown })
-	if shown == "" || at <= 0 {
-		return
-	}
-	c := items[at]
-	copy(items[1:at+1], items[:at])
-	items[0] = c
 }

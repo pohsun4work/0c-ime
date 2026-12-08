@@ -13,14 +13,17 @@ release 發布後自動更新照常蓋過本機版。
   powershell -ExecutionPolicy Bypass -File build\\local-preview\\install.ps1 [-Rollback]
 """
 import argparse
+import functools
+import hashlib
 import json
 import os
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 import zipfile
 
@@ -29,7 +32,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import fetch_assets  # noqa: E402
 from hf_models import WORKER_NAMES, WORKERS  # noqa: E402
 from package_release import prepare_data_manifest  # noqa: E402
-from source_release import digest, extract_dictionary, git  # noqa: E402
+from source_release import ROLES, digest, extract, extract_dictionary, git, json_bytes  # noqa: E402
 
 ZUIN = Path(os.environ["LOCALAPPDATA"]) / "Zuin"
 OUT = ROOT / "build/local-preview"
@@ -43,79 +46,71 @@ def released_build(tag):
     return max((int(m.group(1)) for line in out.splitlines() if (m := pattern.search(line))), default=0)
 
 
-def dictionary_source():
-    return OUT / "data" / digest(ROOT / "data/dictionary.lock.json")[:12]
+CACHE = ROOT / "build/cache/releases"
 
 
-def ensure_data(tag, receipt):
-    """官方同版本原始碼 tarball 裡的字典，依這個 checkout 的字典 lock 核對；快取以 lock 的雜湊區分。
+@functools.cache
+def release_assets(tag):
+    """官方 tag 的原始碼 tarball 與模型 tarball（核對 SHA256SUMS，下載過的沿用）。"""
+    source, models = fetch_assets.download(tag, CACHE)
+    if models is None:
+        raise ValueError(f"{tag} 沒有另外發布模型 tarball")
+    return source, models
 
-    官方安裝檔的字典檔跟 tarball 的相同，manifest 卻是非公開建置的那份（Public=false），已安裝的 neural/ 綁的是它；
-    本機包沿用已安裝的 neural/，所以兩份 manifest 記的字典檔一樣時，換上已安裝版本的 manifest。"""
-    source = dictionary_source()
-    if not source.is_dir():
-        tarball, _ = fetch_assets.download(tag, ROOT / "build/cache/releases", models=False)
-        extract_dictionary(tarball, source, ROOT)
-    installed = receipt and ZUIN / receipt["directory"] / "data/manifest.json"
-    if not installed or not installed.exists() or digest(installed) == digest(source / "manifest.json"):
-        return source
-    files = lambda path: json.loads(path.read_text(encoding="utf-8")).get("files")
-    if files(installed) != files(source / "manifest.json"):
-        return source  # 字典檔不同：由 ensure_neural 回報不配對
-    target = OUT / "data" / f"installed-{digest(installed)[:12]}"
+
+def ensure_data(tag):
+    """官方同版本原始碼 tarball 裡的字典，依這個 checkout 的字典 lock 核對；快取以 lock 的雜湊區分。"""
+    target = OUT / "data" / digest(ROOT / "data/dictionary.lock.json")[:12]
     if not target.is_dir():
-        stage = target.with_name(target.name + ".partial")
-        shutil.rmtree(stage, ignore_errors=True)
-        shutil.copytree(source, stage)
-        shutil.copy2(installed, stage / "manifest.json")
-        stage.rename(target)
+        extract_dictionary(release_assets(tag)[0], target, ROOT)
     return target
 
 
+def runtime_files(receipt):
+    """已安裝的 neural/ 裡模型以外的檔案（內附的 Python 與執行環境）：{安裝收據的路徑: sha256}。"""
+    models = tuple(f"neural/{role}/" for role in ROLES)
+    return {name: sha for name, sha in receipt["files"].items() if name.startswith("neural/") and not name.startswith(models)}
+
+
 def ensure_neural(tag, receipt, data):
-    """依安裝收據逐檔複製已安裝版本的 neural/ 並核對雜湊，執行期多出來的檔案不會帶進套件；快取以配對的字典區分。
-    模型換成官方 tag 模型 tarball 裡的（copy_installed_neural）。
-    worker 換成這個 checkout 的版本（同 hf_models.replace_models）：worker 以 -B 從原始碼執行，不必重編 bytecode。"""
-    target = OUT / "neural" / digest(data / "manifest.json")[:12]
+    """neural/：執行環境依安裝收據逐檔複製已安裝版本的並核對雜湊（執行期多出來的檔案不會帶進套件），模型取官方 tag 的模型
+    tarball；快取以字典、tag 與執行環境區分。worker 換成這個 checkout 的版本（同 hf_models.replace_models）：
+    worker 以 -B 從原始碼執行，不必重編 bytecode。"""
+    if receipt is None:
+        raise ValueError("這台沒有安裝靈犀注音，取不到 neural/")
+    runtime = runtime_files(receipt)
+    target = OUT / "neural" / f"{digest(data / 'manifest.json')[:12]}-{tag}-{hashlib.sha256(json_bytes(runtime)).hexdigest()[:12]}"
     if not target.is_dir():
-        copy_installed_neural(tag, receipt, data, target)
+        stage = target.with_name(target.name + ".partial")
+        shutil.rmtree(stage, ignore_errors=True)
+        source = ZUIN / receipt["directory"]
+        for name, sha in runtime.items():
+            dest = stage / name.removeprefix("neural/")
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source / name, dest)
+            if digest(dest) != sha:
+                raise ValueError(f"已安裝的檔案跟安裝收據不符：{name}")
+        with tempfile.TemporaryDirectory(dir=OUT) as temp, tarfile.open(release_assets(tag)[1]) as archive:
+            extract(archive, Path(temp))
+            (root,) = Path(temp).iterdir()
+            for role in ROLES:
+                shutil.copytree(root / "models" / role, stage / role)
+        prepare_data_manifest(data, stage)
+        stage.rename(target)
     for name in WORKER_NAMES:
         shutil.copyfile(WORKERS / name, target / name)
     return target
 
 
-def copy_installed_neural(tag, receipt, data, target):
-    if receipt is None:
-        raise ValueError("這台沒有安裝靈犀注音，取不到 neural/")
-    source = ZUIN / receipt["directory"]
-    stage = target.with_name(target.name + ".partial")
-    shutil.rmtree(stage, ignore_errors=True)
-    for name, sha in receipt["files"].items():
-        if not name.startswith("neural/"):
-            continue
-        dest = stage / name.removeprefix("neural/")
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source / name, dest)
-        if digest(dest) != sha:
-            raise ValueError(f"已安裝的檔案跟安裝收據不符：{name}")
-    _, models = fetch_assets.download(tag, ROOT / "build/cache/releases")
-    if models is not None:
-        with tarfile.open(models) as archive:
-            for member in archive:
-                parts = PurePosixPath(member.name).parts  # <版本>/models/<select|punct>/<檔名>
-                if len(parts) == 4 and parts[1] == "models" and member.isfile():
-                    with archive.extractfile(member) as model, (stage / parts[2] / parts[3]).open("wb") as dest:
-                        shutil.copyfileobj(model, dest)
-    prepare_data_manifest(data, stage)
-    stage.rename(target)
-
-
-def prune_cache(keep):
-    """字典與 neural/ 的快取只留這次用到的；官方每升一版多約 400 MB。"""
+def prune_cache(tag, keep):
+    """字典、neural/ 與官方 tarball 的快取只留這次用到的；官方每升一版多約 650 MB。"""
     for parent in {path.parent for path in keep}:
         for old in parent.iterdir():
             if old not in keep:
                 shutil.rmtree(old, ignore_errors=True)
+    for old in CACHE.glob("*.tar.xz"):
+        if not old.name.endswith(f"-{tag[1:]}.tar.xz"):
+            old.unlink()
 
 
 def archive_name(version):
@@ -182,9 +177,9 @@ def main():
         version = args.version or next_version(base, installed)
         if installed and semver(version) < semver(installed) and not args.allow_downgrade:
             raise ValueError(f"{version} 比已安裝的 {installed} 舊，裝不上去；從官方版換過來或要退版時加 --allow-downgrade")
-        data = ensure_data(tag, receipt)
+        data = ensure_data(tag)
         neural = ensure_neural(tag, receipt, data)
-        prune_cache({dictionary_source(), data, neural})
+        prune_cache(tag, {data, neural})
         settings = OUT / "settings"
         # 設定程式的版本只用在「關於」頁（檔案版本資訊由打包腳本蓋上）：固定成 base，沒改設定程式時 cargo 不必重編。
         subprocess.run([sys.executable, "scripts/build_settings_windows.py", "--version", base, "--out", str(settings)],
