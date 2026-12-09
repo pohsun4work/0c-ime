@@ -31,7 +31,7 @@ func (s *Session) enclosedSelections(syls []zhuyin.Syllable) []personal.Seg {
 	var out []personal.Seg
 	for at := range len(s.syls) {
 		lock, ok := s.locks[at]
-		if !ok || lock.LiteralBoundary != 0 || lock.Matched != "" || s.literals[at] {
+		if !ok || lock.LiteralBoundary != 0 || lock.Matched != "" || lock.Cycled || s.literals[at] {
 			continue
 		}
 		for _, g := range s.path {

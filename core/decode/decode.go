@@ -132,6 +132,7 @@ type Lock struct {
 	Len             int
 	Completion      bool // 鎖定來自 Tab 補全；session 用來區分學習來源
 	Suggested       bool // 鎖定來自接受神經次佳提示；只影響代名詞習慣的學習
+	Cycled          bool // 鎖定來自 ↑ 輪換：照樣固定，但不當成手選學習
 	LiteralBoundary int  // session 暫時保留被字面文字切開的詞；-1 靠左邊界、+1 靠右邊界，0 為一般鎖定
 	// Matched 是跨音手選時詞庫的對應讀音（空白分隔的音節）；精確手選為空字串。
 	// 解碼器不看它——鎖定仍只限制「那幾個音節的字」；session 依它把近音讀音留在音節格裡。

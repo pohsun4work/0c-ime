@@ -51,11 +51,11 @@ func splitTypoSession() *Session {
 func TestWholeWordPickerKeepsRawLastAndExactChoice(t *testing.T) {
 	s := splitTypoSession()
 	fzType(s, typoReading)
-	// 句尾 ↓ 先開最後一個字，Tab 換成結束在游標的詞（難盡）；單字清單的原樣注音仍排最後。
-	if snap := key(s, proto.KeyDown); snap.Candidates == nil || snap.Candidates.Start != 3 || snap.Candidates.Length != 1 {
+	// 句尾 ↓ 開結束在游標的詞（難盡），Tab 換成最後一個字；單字清單的原樣注音仍排最後。
+	if snap := key(s, proto.KeyDown); snap.Candidates == nil || snap.Candidates.Start != 2 || snap.Candidates.Length != 2 {
 		t.Fatalf("tail Down: %+v", snap.Candidates)
 	}
-	if snap := key(s, proto.KeyTab); snap.Candidates == nil || snap.Candidates.Start != 2 || snap.Candidates.Length != 2 {
+	if snap := key(s, proto.KeyTab); snap.Candidates == nil || snap.Candidates.Start != 3 || snap.Candidates.Length != 1 {
 		t.Fatalf("tail Down Tab: %+v", snap.Candidates)
 	}
 	snap := s.Handle(proto.Request{Type: proto.Candidates, Length: 1})
@@ -111,18 +111,12 @@ func TestPhoneticCandidateNavigationBothDirections(t *testing.T) {
 			cursor = 4
 		}
 		s.Handle(proto.Request{Type: proto.Cursor, To: cursor})
-		s.Handle(proto.Request{Type: proto.Candidates, Length: 1})
-		for range 4 {
-			snap := key(s, proto.KeyTab)
-			if snap.Candidates != nil && snap.Candidates.Length == 4 {
-				it, ok := find(snap.Candidates.Items, "一言難盡")
-				if !ok {
-					t.Fatal("repair not on first page")
-				}
-				s.Handle(proto.Request{Type: proto.Select, Index: it.ID})
-				break
-			}
+		snap := s.Handle(proto.Request{Type: proto.Candidates, Length: 4})
+		it, ok := find(snap.Candidates.Items, "一言難盡")
+		if !ok {
+			t.Fatal("repair not on first page")
 		}
+		s.Handle(proto.Request{Type: proto.Select, Index: it.ID})
 		if s.locks[0].Matched != idiomReading {
 			t.Fatalf("selection did not retain reading: %+v", s.locks)
 		}

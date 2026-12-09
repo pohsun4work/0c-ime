@@ -61,8 +61,8 @@ func TestMixedDigitToneStaysNumber(t *testing.T) {
 	}
 }
 
-// 數字＋聲調鍵出的字，↓ 的第二個候選是原按鍵，選了變回數字。
-func TestMixedDigitToneDownOffersNumberSecond(t *testing.T) {
+// 數字＋聲調鍵出的字，↓ 的最後一個候選是原按鍵，選了變回數字。
+func TestMixedDigitToneDownOffersNumberLast(t *testing.T) {
 	for _, tc := range []struct{ keys, first, number string }{
 		{"54", "至", "54"},
 		{"53", "只", "53"},
@@ -70,11 +70,12 @@ func TestMixedDigitToneDownOffersNumberSecond(t *testing.T) {
 	} {
 		s := digitToneSession()
 		mixedType(s, tc.keys)
-		items := downItems(key(s, proto.KeyDown))
-		if len(items) < 2 || items[0] != tc.first || items[1] != tc.number {
+		key(s, proto.KeyDown)
+		items := texts(allItems(s))
+		if len(items) < 2 || items[0] != tc.first || items[len(items)-1] != tc.number {
 			t.Fatalf("%q 按 ↓：%q", tc.keys, items)
 		}
-		if snap := s.Handle(proto.Request{Type: proto.Select, Index: 1}); !strings.HasSuffix(snap.Text(), tc.number) {
+		if snap := pickText(t, s, tc.number); !strings.HasSuffix(snap.Text(), tc.number) {
 			t.Fatalf("%q 選回數字：%q", tc.keys, snap.Text())
 		}
 	}

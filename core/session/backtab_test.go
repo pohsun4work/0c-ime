@@ -1,45 +1,31 @@
 package session
 
 import (
-	"slices"
 	"testing"
 
-	"github.com/0c-biggo/0c-ime/core/lexicon"
-	"github.com/0c-biggo/0c-ime/core/lm"
 	"github.com/0c-biggo/0c-ime/core/proto"
-	"github.com/0c-biggo/0c-ime/core/zhuyin"
 )
 
-// 候選開著時 Shift+Tab 是 Tab 的反方向：詞長 Tab 1→2→3→1，Shift+Tab 1→3→2→1；「下一個候選」的 Tab 則往回移一格。
+// 候選開著時 Tab、Shift+Tab 一樣在詞和游標旁的字之間換；「下一個候選」的 Tab 則往回移一格。
 func TestBackTabReversesCandidateTab(t *testing.T) {
 	open := func(tab string) *Session {
-		s := evidenceSession()
+		s := cursorSession()
 		s.InputStyle.CandidateTab = tab
-		for _, w := range []struct{ w, r string }{{"新圖", "ㄒㄧㄣ ㄊㄨˊ"}, {"新圖意", "ㄒㄧㄣ ㄊㄨˊ ㄧˋ"}} {
-			s.model.Lex.(*lexicon.Mem).Add(lexicon.Entry{Surface: w.w, Reading: zhuyin.ParseReading(w.r), PRW: 1})
-			s.model.LM.(*lm.Mem).SetUni(w.w, .00001)
-		}
-		typeReadingLocal(s, "ㄒㄧㄣ ㄊㄨˊ ㄧˋ")
+		symbolSyl(s, "ㄈㄥ")
+		symbolSyl(s, "ㄐㄧㄥˇ")
 		s.Handle(proto.Request{Type: proto.Cursor, To: 0})
-		s.Handle(proto.Request{Type: proto.Candidates, Length: 1})
+		if snap := key(s, proto.KeyDown); snap.Candidates == nil || snap.Candidates.Length != 2 {
+			t.Fatalf("游標在詞頭 ↓ 要開整個詞：%+v", snap.Candidates)
+		}
 		return s
 	}
-	lengths := func(s *Session, k string) []int {
-		var out []int
-		for range 3 {
-			snap := key(s, k)
-			if snap.Candidates == nil || snap.Commit != "" {
-				t.Fatalf("%s 要只換詞長：%+v", k, snap)
+	for _, k := range []string{proto.KeyTab, proto.KeyBackTab} {
+		s := open("length")
+		for _, want := range []int{1, 2} {
+			if snap := key(s, k); snap.Candidates == nil || snap.Commit != "" || snap.Candidates.Length != want {
+				t.Fatalf("%s 要換成 %d 個字：%+v", k, want, snap)
 			}
-			out = append(out, snap.Candidates.Length)
 		}
-		return out
-	}
-	if got := lengths(open("length"), proto.KeyTab); !slices.Equal(got, []int{2, 3, 1}) {
-		t.Fatalf("Tab 詞長 %v", got)
-	}
-	if got := lengths(open("length"), proto.KeyBackTab); !slices.Equal(got, []int{3, 2, 1}) {
-		t.Fatalf("Shift+Tab 詞長 %v", got)
 	}
 	s := open("next")
 	key(s, proto.KeyTab)

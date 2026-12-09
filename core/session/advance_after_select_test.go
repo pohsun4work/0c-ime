@@ -63,8 +63,7 @@ func TestAdvanceAfterSelectWholeWordAndEverySelectPath(t *testing.T) {
 			typeSyl(s, "ㄐㄧㄥˇ")
 			typeSyl(s, "ㄊㄚ")
 			key(s, proto.KeyHome)
-			key(s, proto.KeyDown)
-			snap := key(s, proto.KeyTab) // ↓ 先開單字，Tab 換成整個詞
+			snap := key(s, proto.KeyDown)
 			cursorRange(t, snap, 0, 2)
 			switch path {
 			case "select":

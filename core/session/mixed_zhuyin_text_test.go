@@ -136,11 +136,11 @@ func TestMixedLiteralPhoneticKeyDownOffersSymbol(t *testing.T) {
 		}
 	}
 
-	// 數字的一部分不加：清單只剩 2 自己，↓ 不開（P8）。
+	// 數字的一部分不單獨加注音：開整串 2026 的清單，注音是整串組成的 ㄉㄢˊ。
 	s = zhuyinTextSession()
 	keys(s, "2", "0", "2", "6", " ")
 	s.Handle(proto.Request{Type: proto.Cursor, To: 0})
-	if snap := key(s, proto.KeyDown); snap.Candidates != nil || snap.Text() != "2026 " {
-		t.Fatalf("2026 的 2 不加注音、↓ 不開：%q %q", snap.Text(), downItems(snap))
+	if snap := key(s, proto.KeyDown); !slices.Equal(downItems(snap), []string{"2026", "ㄉㄢˊ"}) || snap.Text() != "2026 " {
+		t.Fatalf("2026 的 2 ↓：%q %q", snap.Text(), downItems(snap))
 	}
 }

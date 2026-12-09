@@ -45,7 +45,8 @@ func TestCommonCharacterBeforeJapaneseVariantInSingles(t *testing.T) {
 	if got := s.snapshot().Text(); got != "空氣" {
 		t.Fatalf("fixture decodes %q", got)
 	}
-	key(s, proto.KeyDown) // 游標在句尾：開「氣」的單字
+	key(s, proto.KeyDown)
+	key(s, proto.KeyTab) // 游標在句尾：開「空氣」，Tab 換到「氣」的單字
 	items := texts(allItems(s))
 	singles := items
 	qi, ki := slices.Index(singles, "氣"), slices.Index(singles, "気")

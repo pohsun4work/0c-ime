@@ -1,7 +1,6 @@
 package session
 
 import (
-	"slices"
 	"testing"
 
 	"github.com/0c-biggo/0c-ime/core/english"
@@ -105,16 +104,15 @@ func TestMixedLateLetterInitialKeepsOtherContexts(t *testing.T) {
 	}
 }
 
-// #364＋#274：照位置組出的字上按 ↓，第二個是原按鍵，選了變回 8t6。
+// #364：照位置組出的字上按 ↓，最後一個是原按鍵，選了變回 8t6。
 func TestMixedLateLetterInitialKeepsKeys(t *testing.T) {
 	s := lateLetterSession()
 	mixedType(s, "ji38t6")
-	snap := key(s, proto.KeyDown)
-	got := texts(snap.Candidates.Items)
-	if len(got) < 2 || got[0] != "查" || got[1] != "8t6" {
+	key(s, proto.KeyDown)
+	if got := texts(allItems(s)); len(got) < 2 || got[0] != "查" || got[len(got)-1] != "8t6" {
 		t.Fatalf("我＋8t6 的 ↓：%q", got)
 	}
-	s.Handle(proto.Request{Type: proto.Select, Index: snap.Candidates.Items[slices.Index(got, "8t6")].ID})
+	pickText(t, s, "8t6")
 	if commit := key(s, proto.KeyEnter).Commit; commit != "我8t6" {
 		t.Errorf("選原按鍵後提交 %q", commit)
 	}

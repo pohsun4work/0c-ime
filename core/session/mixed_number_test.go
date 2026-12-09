@@ -214,27 +214,26 @@ func TestMixedSingleKeyWord(t *testing.T) {
 	}
 }
 
-// #134：出字後 ↓ 的第二個候選是原按鍵（第一個是目前的字），選了變回數字。
-// #110 改成中文的其他情況，原按鍵仍排在後面。
+// #134：出字後 ↓ 的最後一個候選是原按鍵（第一個是目前的字），選了變回數字。
 func TestMixedSingleKeyWordKeepsPhysicalKeys(t *testing.T) {
 	s := deferredNumberSession()
 	mixedType(s, "5 ")
 	s.Handle(proto.Request{Type: proto.Cursor, To: 0})
 	snap := s.Handle(proto.Request{Type: proto.Candidates, Length: 1})
-	if items := snap.Candidates.Items; len(items) < 4 || items[0].Text != "之" || items[1].Text != "5 " || items[2].Text != "知" {
-		t.Fatalf("候選：%+v", items)
+	if items := texts(snap.Candidates.Items); len(items) < 4 || items[0] != "之" || items[1] != "知" || items[len(items)-1] != "5 " {
+		t.Fatalf("候選：%q", items)
 	}
-	if snap := s.Handle(proto.Request{Type: proto.Select, Index: 1}); snap.Text() != "5 " {
+	if snap := pickText(t, s, "5 "); snap.Text() != "5 " {
 		t.Fatalf("選回數字：%q", snap.Text())
 	}
 	if got := key(s, proto.KeyEnter).Commit; got != "5 " {
 		t.Fatalf("提交：%q", got)
 	}
 	s = deferredNumberSession()
-	mixedType(s, "10 g;4") // #110 的班上：原按鍵仍在最後（原樣注音之前）
+	mixedType(s, "10 g;4") // #110 的班上：原按鍵一樣在最後
 	s.Handle(proto.Request{Type: proto.Cursor, To: 0})
-	snap = s.Handle(proto.Request{Type: proto.Candidates, Length: 1})
-	if items := snap.Candidates.Items; len(items) < 2 || items[len(items)-2].Text != "10 " {
+	s.Handle(proto.Request{Type: proto.Candidates, Length: 1})
+	if items := texts(allItems(s)); len(items) < 2 || items[len(items)-1] != "10 " {
 		t.Fatalf("#110 原按鍵位置改變：%+v", items)
 	}
 }
@@ -260,7 +259,7 @@ func TestMixedSingleKeyWordNumberNeedsPick(t *testing.T) {
 	}
 }
 
-// #162 規則一致後，單鍵字後面接英文或拼不成字的數字也照樣是中文；要還原只能回到那個字上按 ↓ 選原按鍵（第二個），
+// #162 規則一致後，單鍵字後面接英文或拼不成字的數字也照樣是中文；要還原只能回到那個字上按 ↓ 選原按鍵（最後一個），
 // 選了要還原成原按鍵、後面的英文和數字不動。後面那段拼不成字的數字照字面顯示。
 func TestMixedSingleKeyWordRestoreAfterFollowing(t *testing.T) {
 	for _, tc := range []struct{ keys, shown, restored string }{
@@ -272,11 +271,11 @@ func TestMixedSingleKeyWordRestoreAfterFollowing(t *testing.T) {
 			t.Fatalf("%q 顯示 %q，要 %q", tc.keys, snap.Text(), tc.shown)
 		}
 		s.Handle(proto.Request{Type: proto.Cursor, To: 0})
-		snap := s.Handle(proto.Request{Type: proto.Candidates, Length: 1})
-		if snap.Candidates == nil || len(snap.Candidates.Items) < 2 || snap.Candidates.Items[1].Text != "5 " {
-			t.Fatalf("%q 回到之上的候選：%+v", tc.keys, snap.Candidates)
+		s.Handle(proto.Request{Type: proto.Candidates, Length: 1})
+		if items := texts(allItems(s)); len(items) < 2 || items[len(items)-1] != "5 " {
+			t.Fatalf("%q 回到之上的候選：%q", tc.keys, items)
 		}
-		if snap := s.Handle(proto.Request{Type: proto.Select, Index: 1}); snap.Text() != tc.restored {
+		if snap := pickText(t, s, "5 "); snap.Text() != tc.restored {
 			t.Fatalf("%q 選回原按鍵：%q，要 %q", tc.keys, snap.Text(), tc.restored)
 		}
 	}

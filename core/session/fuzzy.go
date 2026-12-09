@@ -49,15 +49,15 @@ func (s *Session) nearOnly(all, exact []decode.Candidate, pos, length int) (item
 	return items, matched
 }
 
-// mergeFuzzy 把近音候選接進原音候選：原音候選保持相對次序，第一頁尾端固定留給近音，其餘近音
+// mergeFuzzy 把近音候選接進原音候選：原音候選保持相對次序，第一頁（page 個）尾端固定留給近音，其餘近音
 // 接在剩下的原音候選之後。回傳的 matched 與 items 等長；原音為空字串。
-func mergeFuzzy(exact, near []decode.Candidate, nearMatched []string) (items []decode.Candidate, matched []string) {
+func mergeFuzzy(exact, near []decode.Candidate, nearMatched []string, page int) (items []decode.Candidate, matched []string) {
 	if len(near) == 0 {
 		return exact, nil
 	}
 	quota := min(len(near), fuzzyFirstPage)
-	head := min(len(exact), perPage-quota)
-	lead := min(len(near), perPage-head)
+	head := min(len(exact), page-quota)
+	lead := min(len(near), page-head)
 	items = make([]decode.Candidate, 0, len(exact)+len(near))
 	matched = make([]string, 0, cap(items))
 	items = append(items, exact[:head]...)

@@ -47,13 +47,7 @@ func TestGridWordLengthBoundariesPreserveAnchor(t *testing.T) {
 			key(s, proto.KeyLeft)
 			key(s, proto.KeyLeft)
 		}
-		// ↓ 先開游標旁那個字，Tab 換成整個詞（P8）。
-		single := 0
-		if before {
-			single = 1
-		}
-		cursorRange(t, key(s, proto.KeyDown), single, 1)
-		snap := key(s, proto.KeyTab)
+		snap := key(s, proto.KeyDown)
 		cursorRange(t, snap, 0, 2)
 		// 一列放得下整份清單：↓ 繞回第一個、↑ 繞到最後一個，都不換詞長。
 		snap = key(s, proto.KeyDown)
@@ -102,16 +96,16 @@ func TestCandidateTitleNamesReplacementAndWordLengthShortcut(t *testing.T) {
 		symbolSyl(s, "ㄐㄧㄥˇ")
 		key(s, proto.KeyLeft)
 		key(s, proto.KeyLeft)
-		key(s, proto.KeyDown)
-		cursorChoose(t, s, key(s, proto.KeyTab), "風景")
-		single := key(s, proto.KeyDown)
-		if single.Candidates.Title != "修改「風」 · Tab 切換詞長" {
-			t.Fatalf("single-character heading: %q", single.Candidates.Title)
-		}
-		first := key(s, proto.KeyTab)
+		cursorChoose(t, s, key(s, proto.KeyDown), "風景")
+		first := key(s, proto.KeyDown)
 		if first.Candidates.Title != "修改「風景」 · Tab 切換詞長" {
 			t.Fatalf("whole-word heading: %q", first.Candidates.Title)
 		}
+		single := key(s, proto.KeyTab)
+		if single.Candidates.Title != "修改「風」 · Tab 切換詞長" {
+			t.Fatalf("single-character heading: %q", single.Candidates.Title)
+		}
+		first = key(s, proto.KeyTab)
 		selected := cursorChoose(t, s, first, "風景")
 		if selected.Text() != first.Text() || selected.Commit != "" {
 			t.Fatal("showing range must not change the composition")

@@ -388,11 +388,11 @@ func TestMixedDigitReadingAfterLearningCanSelectNumber(t *testing.T) {
 	if got := mixedType(s, "593").Text(); got != "窄" {
 		t.Fatalf("default reading: %q", got)
 	}
-	items := downItems(key(s, proto.KeyDown))
-	if len(items) < 2 || items[0] != "窄" || items[1] != "593" {
+	key(s, proto.KeyDown)
+	if items := texts(allItems(s)); len(items) < 2 || items[0] != "窄" || items[len(items)-1] != "593" {
 		t.Fatalf("word and original keys: %q", items)
 	}
-	s.Handle(proto.Request{Type: proto.Select, Index: 1})
+	pickText(t, s, "593")
 	if got := key(s, proto.KeyEnter).Commit; got != "593" {
 		t.Fatalf("selected number: %q", got)
 	}

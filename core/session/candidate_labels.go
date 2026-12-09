@@ -39,8 +39,8 @@ func (s *Session) candidateLabels(c *candState) []string {
 		}
 	}
 	for i, candidate := range c.items {
-		if c.raw && i == len(c.items)-1 {
-			labels[i] = proto.CandidateReading // 單字清單結尾的原樣注音（openAt）；混合清單的也在結尾（appendSingles）
+		if c.rawZhuyin(i) {
+			labels[i] = proto.CandidateReading
 			continue
 		}
 		if len(candidate.Entry.Reading) == 0 || i < len(c.matched) && c.matched[i] != "" {

@@ -76,15 +76,16 @@ func TestMixedRareAlnumSpaceLiteral(t *testing.T) {
 	}
 }
 
-// #249 第三項：前段是英數詞（DDR5、Q3）、整串不是，後面的數字鍵組成常用字就從詞的後面切開，↓ 第二個是原按鍵。
+// #249 第三項：前段是英數詞（DDR5、Q3）、整串不是，後面的數字鍵組成常用字就從詞的後面切開，↓ 最後一個是原按鍵。
 func TestMixedKnownAlnumThenDigitKeys(t *testing.T) {
 	checkKnownAlnum(t, []struct{ keys, want string }{
 		{"DDR52. ", "DDR5都"}, {"ddr52. ", "ddr5都"}, {"Q354gl3", "Q3至少"}, {"DDR52. ji3", "DDR5都我"},
 	})
 	s := knownAlnumSession()
 	mixedType(s, "DDR52. ")
-	if got := downItems(key(s, proto.KeyDown)); len(got) < 2 || got[0] != "都" || got[1] != "2. " {
-		t.Errorf("DDR52.␣ 按 ↓：%q，要第一個 都、第二個原按鍵", got)
+	key(s, proto.KeyDown)
+	if got := texts(allItems(s)); len(got) < 2 || got[0] != "都" || got[len(got)-1] != "2. " {
+		t.Errorf("DDR52.␣ 按 ↓：%q，要第一個 都、最後一個原按鍵", got)
 	}
 }
 

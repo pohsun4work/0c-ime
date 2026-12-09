@@ -69,21 +69,16 @@ func TestMixedAlnumTokenSplitKeeps(t *testing.T) {
 	}
 }
 
-// #249＋#274：型號後面數字鍵開頭的字（h264 的 2k7），前面的數字可能還是型號，↓ 第二個是原按鍵，比照 #241 的 RX104 辦；
-// 字母開頭的（h264 我 的 ji3）照順序打，原按鍵照舊在後面。
-func TestMixedDigitAfterAlnumKeysSecond(t *testing.T) {
+// #249：型號後面數字鍵開頭的字（h264 的 2k7），↓ 最後一個是原按鍵，選了照原按鍵留下。
+func TestMixedDigitAfterAlnumKeysLast(t *testing.T) {
 	s := alnumSplitSession()
 	mixedType(s, "h2642k7")
-	if got := downItems(key(s, proto.KeyDown)); len(got) < 2 || got[0] != "的" || got[1] != "2k7" {
-		t.Fatalf("h2642k7 按 ↓：%q，要第一個 的、第二個 2k7", got)
+	key(s, proto.KeyDown)
+	if got := texts(allItems(s)); len(got) < 2 || got[0] != "的" || got[len(got)-1] != "2k7" {
+		t.Fatalf("h2642k7 按 ↓：%q，要第一個 的、最後一個 2k7", got)
 	}
-	s.Handle(proto.Request{Type: proto.Select, Index: 1})
+	pickText(t, s, "2k7")
 	if commit := key(s, proto.KeyEnter).Commit; commit != "h2642k7" {
 		t.Errorf("選原按鍵後提交 %q", commit)
-	}
-	s = alnumSplitSession()
-	mixedType(s, "h264ji3")
-	if got := downItems(key(s, proto.KeyDown)); len(got) > 1 && got[1] == "ji3" {
-		t.Errorf("h264ji3 按 ↓：%q，照順序打的原按鍵不必排第二", got)
 	}
 }

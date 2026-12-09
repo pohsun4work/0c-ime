@@ -68,16 +68,16 @@ func TestMixedPunctuationKeyWord(t *testing.T) {
 	}
 }
 
-// #187：出字後 ↓ 第二個候選是原按鍵，選了變回標點。
+// #187：出字後 ↓ 最後一個候選是原按鍵，選了變回標點。
 func TestMixedPunctuationKeyWordKeepsKey(t *testing.T) {
 	s := punctKeySession()
 	mixedType(s, ". ")
 	s.Handle(proto.Request{Type: proto.Cursor, To: 0})
-	snap := s.Handle(proto.Request{Type: proto.Candidates, Length: 1})
-	if snap.Candidates == nil || len(snap.Candidates.Items) < 2 || snap.Candidates.Items[0].Text != "歐" || snap.Candidates.Items[1].Text != ". " {
-		t.Fatalf("候選：%+v", snap.Candidates)
+	s.Handle(proto.Request{Type: proto.Candidates, Length: 1})
+	if items := texts(allItems(s)); len(items) < 2 || items[0] != "歐" || items[len(items)-1] != ". " {
+		t.Fatalf("候選：%q", items)
 	}
-	if snap := s.Handle(proto.Request{Type: proto.Select, Index: 1}); snap.Text() != ". " {
+	if snap := pickText(t, s, ". "); snap.Text() != ". " {
 		t.Fatalf("選回原按鍵：%q", snap.Text())
 	}
 	if got := key(s, proto.KeyEnter).Commit; got != ". " {
