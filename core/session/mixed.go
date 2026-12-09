@@ -29,6 +29,7 @@ type pendingKeys struct {
 	raw, accepted  string
 	choice         int  // 0: infer, 1: literal, 2: phonetic (explicit selection), 3: repaired reading (Tab or ↓)
 	assistedPrefix int  // raw 的前段保留了已接受補字；後續追加字元仍是自行輸入
+	literal        int  // raw[:literal] 照字面，不併進注音或中文
 	chosen         bool // Tab 換來、↓ 選的樣子：使用者要的就是它，不換回去；是英文時照樣補全、修正（mixedSwap）
 	edited         bool // 退格改過選好的樣子（Tab、↓）：不跳小視窗，留到收尾；接著打注音鍵時整串照一般打字判斷（mixedKey）
 }
@@ -55,6 +56,14 @@ func (s *Session) mixedText() string { return s.mixedTextFor(true) }
 // mixedTextFor：follow 為 false 時沒選過的待定按鍵不照空白的決定顯示（spaceShown、spaceNeuralLiteral）：
 // 決定空白的規則（mixedKeepable）看這個樣子，不繞回來問空白的決定。
 func (s *Session) mixedTextFor(follow bool) string {
+	text := s.mixedShownFor(follow)
+	if p := s.mixed; p.literal > 0 && text != p.raw && !strings.HasPrefix(text, p.raw[:p.literal]) {
+		return p.raw
+	}
+	return text
+}
+
+func (s *Session) mixedShownFor(follow bool) string {
 	p := s.mixed
 	if p.accepted != "" {
 		return p.accepted
@@ -75,9 +84,9 @@ func (s *Session) mixedTextFor(follow bool) string {
 			return p.raw[:at] + string(done.Base())
 		}
 	}
-	// 使用者加的英文詞（ls、rm、kubectl，#146）：完全相同（大小寫照字面）就照字面，優先於一聲讀音與注音解釋。
+	// 縮寫清單、使用者加的英文詞（ls、rm、kubectl，#146）：照字面，優先於一聲讀音與注音解釋。
 	// ↓ 選了注音解釋（choice 2）照舊顯示注音。
-	if p.choice == 0 && (s.vocabEnglish(p.raw) || follow && s.spaceNeuralLiteral()) {
+	if p.choice == 0 && (s.literalWord(p.raw) || follow && s.spaceNeuralLiteral()) {
 		return p.raw
 	}
 	// 數字鍵夾著標點鍵（2. 5/ 205;）照字面：空白會組成中文的由 spaceShown 顯示讀音（2. 的 ㄉㄡ），10:30 不變成「ㄅㄢ：3安」。
@@ -93,19 +102,16 @@ func (s *Session) mixedTextFor(follow bool) string {
 	if p.choice == 0 && (s.digitThenLetters(p.raw) || s.reversedAlnum(p.raw)) {
 		return p.raw
 	}
+	if p.choice == 0 && len(p.raw) >= 2 && s.afterEnglish() && s.keysWordNoFirstTone(p.raw) {
+		return p.raw
+	}
 	c, phonetic := s.mixedComposer(p.raw)
+	if !phonetic || p.choice == 1 || mixedLetterWord(p.raw) && s.mixedEnglishWord(p.raw) {
+		return p.raw
+	}
+	// Completable 對 ㄘㄛ（hi）這種沒有任何聲調有字的組合也成立：英文詞的開頭要真的組得成字才顯示注音
 	englishPrior := len(p.raw) >= 2 && len(s.englishPrefix(p.raw, 1)) > 0
-	if len(p.raw) == 1 && s.mixedEnglishWord(p.raw) {
-		englishPrior = true
-	}
-	// A first-tone reading (up → ㄧㄣ, co → ㄏㄟ, i → ㄛ) must not disappear
-	// merely because these physical keys also prefix an English word.
-	firstTone := false
-	if phonetic && englishPrior && !mixedLetterWord(p.raw) && p.choice == 0 {
-		_, firstTone = s.mixedReading(p.raw, zhuyin.Tone1)
-	}
-	// 怎麼補都組不成音節的（cpu 的 ㄏㄧㄣ、mn 的 ㄙㄩ）照英文顯示：按空白本來就照原按鍵留下。
-	if phonetic && (p.choice == 2 || p.choice != 1 && (!englishPrior || firstTone) && zhuyin.Completable(zhuyin.Syllable(c.String()))) {
+	if p.choice == 2 || zhuyin.Completable(zhuyin.Syllable(c.String())) && (!englishPrior || s.mixedKeepsZhuyin(p.raw)) {
 		return c.String()
 	}
 	return p.raw
@@ -257,6 +263,9 @@ func (s *Session) settleMixed(keepZhuyin bool) {
 		s.insertPendingKeys(raw)
 	default:
 		s.insertMixedPrefix(text, assisted, explicit)
+		if text == raw && pending.choice == 0 && !assisted && s.literalTextIs(at, s.cursor, raw) {
+			s.pendingLiterals = append(s.pendingLiterals, pendingLiteral{start: at, mixed: pending, fullWidth: s.fullWidth})
+		}
 		for pos := at; pos < at+min(assistedPrefix, len([]rune(text))); pos++ {
 			origin := s.mixedOrigins[pos]
 			origin.assisted = true
@@ -358,13 +367,10 @@ func (s *Session) keepMixedDisplay(previous []decode.Seg, at, delta int) {
 
 // mixedSwap：待定按鍵按 Tab 換成的另一個樣子，也就是小視窗顯示的那一個；回傳換過去的狀態與它在組字區的文字。
 // 沒有小視窗時 Tab 不動，所以兩者都只看這裡。
-//   - 照空白的決定顯示的：修正讀音（gjn 的 ㄙㄨ）、切成英文＋中文（aq8 的 aㄆㄚ）、數字（10 的 ㄅㄢ）、照順序組得成字的
-//     英文詞（up 的 ㄧㄣ）換成原按鍵（choice 1），之後的空白就是空白；神經判成英文的（go up 的 up）換成規則的注音（ㄧㄣ）。
-//     決定有把握時不跳（spaceSure）。
-//   - 照英文顯示的、選了原按鍵的：英文補全（hel → helped、Tab 或 ↓ 選 up → upon）優先，其次是
-//     修正讀音（字典收的 png → ㄕㄣ，choice 3），最後是拼字修正。大小寫混著的（YouTube、iPhone）多是專有名詞，不修正；
-//     沒選過、照順序是注音又不是英文詞的（ao 是 ㄇㄟ）不補；只去掉結尾幾鍵的修正（helloj → hello：後面在打中文）不給。
-//   - Tab 換來、↓ 選的不換回去（ㄏㄠ → cl 之後不換回 ㄏㄠ、↓ 選了 5 不換回 ㄓ），英文照樣補全、修正；
+//   - 顯示成注音的：只有一聲沒有字的英文詞、重複按合併的注音換成原按鍵（keysSwapShown，choice 1），之後的空白就是空白。
+//   - 照英文顯示的、選了原按鍵的：英文補全（hel → helped、Tab 或 ↓ 選 up → upon）優先，其次是拼字修正。
+//     大小寫混著的（YouTube、iPhone）多是專有名詞，不修正；只去掉結尾幾鍵的修正（helloj → hello：後面在打中文）不給。
+//   - Tab 換來、↓ 選的不換回去（↓ 選了 5 不換回 ㄓ），英文照樣補全、修正；
 //     收下的英文詞、退格改過選好的不再換（hi → high、some 退格 som）。
 func (s *Session) mixedSwap() (next pendingKeys, text string, ok bool) {
 	p := s.mixed
@@ -380,24 +386,11 @@ func (s *Session) mixedSwap() (next pendingKeys, text string, ok bool) {
 		}
 		return p.with(1), p.raw, true
 	}
-	back := !p.chosen // 還可以換回另一邊（原按鍵、注音）
-	if back {
-		if s.mixedText() != p.raw {
-			if _, _, ok := s.mixedRepairShown(); (ok || s.mixedEnglishWord(p.raw)) && !s.spaceSure() {
-				return p.with(1), p.raw, true
-			}
-			return p, "", false
+	if !p.chosen && s.mixedText() != p.raw {
+		if s.keysSwapShown() {
+			return p.with(1), p.raw, true
 		}
-		if s.spaceNeuralLiteral() {
-			next, text, ok := s.zhuyinSwap(p)
-			switch {
-			case ok && s.spaceSure():
-				return p, "", false // 換得回注音、又有把握是英文：多半是打到一半的注音，也不補全（很cl 再打 3 是很好，不補 class）
-			case ok:
-				return next, text, true
-			}
-			back = false // 換不回注音（hel）：照常補全
-		}
+		return p, "", false
 	}
 	word := p
 	english := len(p.raw) >= 2 && !s.vocabEnglish(p.raw) // 補全與拼字修正至少兩個字母，使用者加的英文詞不換
@@ -407,11 +400,6 @@ func (s *Session) mixedSwap() (next pendingKeys, text string, ok bool) {
 				word.accepted = c.Text
 				return word, c.Text, true
 			}
-		}
-	}
-	if back {
-		if text, ok := s.repairedText(p.raw); ok {
-			return p.with(3), text, true
 		}
 	}
 	if english && !mixedCase(p.raw) {
@@ -441,15 +429,21 @@ func (s *Session) inOrderSyllable(raw string) (zhuyin.Syllable, bool) {
 	return syl, ok && zhuyin.Completable(syl)
 }
 
-// zhuyinSwap：Tab 換成注音：照順序組得成的（choice 2），其次是修正讀音（choice 3）。
-func (s *Session) zhuyinSwap(p pendingKeys) (pendingKeys, string, bool) {
-	if syl, ok := s.inOrderSyllable(p.raw); ok {
-		return p.with(2), string(syl), true
+func (s *Session) keysWordNoFirstTone(raw string) bool {
+	if !s.mixedEnglishWord(raw) {
+		return false
 	}
-	if text, ok := s.repairedText(p.raw); ok {
-		return p.with(3), text, true
+	_, firstTone := s.mixedReading(raw, zhuyin.Tone1)
+	return !firstTone
+}
+
+func (s *Session) keysSwapShown() bool {
+	raw := s.mixed.raw
+	if at, _, ok := s.mixedRepairShown(); ok {
+		r := s.scanSyllableRepair(raw[at:], at > 0)
+		return r.merged && !r.fixed
 	}
-	return p, "", false
+	return s.keysWordNoFirstTone(raw)
 }
 
 // with：Tab 換成 choice 的樣子。
@@ -476,7 +470,7 @@ func (s *Session) trimAccepted() {
 		return
 	}
 	rest := w[:len(w)-1]
-	s.mixed = pendingKeys{raw: rest, choice: 1, edited: true, assistedPrefix: len(rest)}
+	s.mixed = pendingKeys{raw: rest, choice: 1, edited: true, assistedPrefix: len(rest), literal: len(rest)}
 }
 
 func (s *Session) acceptMixed() bool {
@@ -747,13 +741,13 @@ func (s *Session) finishMixedTone(key string) bool {
 		}
 		s.mixed.choice = 0
 	}
-	// 使用者加的英文詞接空白照字面送出（ls␣ 不是「孬」）；英文詞裡的聲調鍵（ipv6 的 6）打到一半時也不當聲調。
-	// 英文詞以外的聲調鍵（ls3）照舊組成中文，↓ 選了注音解釋後空白也照舊完成一聲。
-	if s.mixed.choice != 2 && (key == " " && s.vocabEnglish(raw) || key != " " && s.vocabEnglishPrefix(raw+key)) {
+	// 縮寫清單、使用者加的英文詞接空白照字面送出（url␣ 不是「交」、ls␣ 不是「孬」）；使用者加的英文詞裡的聲調鍵（ipv6 的 6）
+	// 打到一半時也不當聲調。其他聲調鍵（ms3、ls3）照舊組成中文，↓ 選了注音解釋後空白也照舊完成一聲。
+	if s.mixed.choice != 2 && (key == " " && s.literalWord(raw) || key != " " && s.vocabEnglishPrefix(raw+key)) {
 		return false
 	}
 	// 選過的注音文（我＋2␣ → 我ㄉ，#208）：跟 ↓ 選了注音解釋再按空白同一條路。
-	if key == " " && s.zhuyinKeyHabit(raw) && s.mixedKeepable(2, sym) {
+	if key == " " && s.mixed.literal == 0 && s.zhuyinKeyHabit(raw) && s.mixedKeepable(2, sym) {
 		return s.applyMixedTone(mixedToneAction{kind: mixedToneKeep, choice: 2, mark: zhuyinKeyApplied}, key, sym)
 	}
 	var act mixedToneAction
@@ -767,6 +761,9 @@ func (s *Session) finishMixedTone(key string) bool {
 		}
 	} else {
 		act, visit, gap, _ = s.neuralMixedTone(s.decideMixedTone(raw, key, sym), raw, key, sym)
+	}
+	if lit := s.mixed.literal; lit > 0 && (act.kind == mixedToneKeep || act.kind == mixedToneSyllable && act.at < lit) {
+		act, visit = mixedToneAction{}, nil
 	}
 	if visit != nil && act.kind == mixedToneLiteral {
 		act = mixedToneAction{kind: mixedToneSpace} // 照原樣接空白（同 mixedKey）在這裡打，才記得到回頭比的位置
@@ -876,6 +873,14 @@ func (s *Session) decideMixedTone(raw, key string, sym rune) mixedToneAction {
 	// its digit too (#119: hello4 is not hell欸, zoom3 is not zoo與).
 	if s.mixed.choice == 0 && s.mixedEnglishWord(raw) {
 		return literal
+	}
+	if key == " " && s.mixed.choice == 0 {
+		if len(raw) == 1 && s.keyIsInitial(rune(raw[0])) {
+			return literal
+		}
+		if _, ok := s.inOrderSyllable(raw); ok && s.mixedKeepable(0, sym) {
+			return mixedToneAction{kind: mixedToneKeep}
+		}
 	}
 	if at, done, ok := s.mixedBoundary(raw, key, sym); ok {
 		return mixedSyllable(at, done)
@@ -1841,6 +1846,9 @@ func (s *Session) tokenDigitWord() (string, bool) {
 func (s *Session) restoreTokenDigits(keys string) {
 	s.eraseBeforeCursor()
 	s.mixed.raw = keys + s.mixed.raw
+	if s.mixed.literal > 0 {
+		s.mixed.literal += len(keys)
+	}
 	s.refresh()
 }
 
@@ -2082,6 +2090,14 @@ func (s *Session) mixedKey(k string) bool {
 	}
 	s.mixed.raw += k
 	return true
+}
+
+func (s *Session) literalWord(raw string) bool {
+	return english.Abbreviation(raw) || s.vocabEnglish(raw)
+}
+
+func (s *Session) keptKeys(raw string) bool {
+	return s.literalWord(raw) || s.mixedEnglishWord(raw) || strings.Trim(raw, "0123456789") == ""
 }
 
 // vocabEnglish：raw 恰好是使用者加的英文詞（#146）。Preview02 為零值時不看自訂詞彙。

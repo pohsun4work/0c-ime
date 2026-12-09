@@ -80,7 +80,7 @@ func (s *Session) startKeyMakesChar(raw string) bool {
 	cursor := s.cursor
 	s.cursor = 0
 	defer func() { s.cursor = cursor }()
-	if s.vocabEnglish(raw) || mixedLetterWord(raw) && s.mixedEnglishWord(raw) || s.mixedSpaceNumber(raw, zhuyin.Tone1) {
+	if s.literalWord(raw) || mixedLetterWord(raw) && s.mixedEnglishWord(raw) || s.mixedSpaceNumber(raw, zhuyin.Tone1) {
 		return false
 	}
 	done, ok := s.mixedReading(raw, zhuyin.Tone1)

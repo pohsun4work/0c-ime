@@ -52,9 +52,8 @@ type Scorer interface {
 }
 
 type Options struct {
-	AllowPartial bool    // 僅限經獨立校準的等長前綴候選；預設仍整例回退。
-	ContextRunes int     // 0 不送前文；序列模型套件宣告 MaxContextRunes。
-	HintGap      float64 // >0 時，融合分數與首選差距小於此值的次佳候選以 Tab 替換提示呈現；0 停用
+	AllowPartial bool // 僅限經獨立校準的等長前綴候選；預設仍整例回退。
+	ContextRunes int  // 0 不送前文；序列模型套件宣告 MaxContextRunes。
 	Scorer       Scorer
 	Weight       float64
 	Margin       float64

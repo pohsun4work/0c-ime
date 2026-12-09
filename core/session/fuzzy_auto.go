@@ -106,7 +106,6 @@ func (s *Session) autoFuzzy() {
 	}
 	if changed {
 		s.path = out
-		s.hint = nil // 次佳提示對的是原音路徑，不再適用
 	}
 }
 

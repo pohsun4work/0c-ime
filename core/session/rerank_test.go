@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/0c-biggo/0c-ime/core/decode"
 	"github.com/0c-biggo/0c-ime/core/lexicon"
 	"github.com/0c-biggo/0c-ime/core/lm"
 	"github.com/0c-biggo/0c-ime/core/personal"
@@ -237,79 +236,21 @@ func TestNeuralRanksSegmentsAroundLiteralsWithCache(t *testing.T) {
 	}
 }
 
-func hintSession(gap float64) *Session {
+// 神經次佳不跳小視窗，沒有小視窗時 Tab 不動（規格「小視窗」）。
+func TestNeuralSecondBestNoPopup(t *testing.T) {
 	s := newSession()
 	s.Opt.PrefixAware = false
-	s.Opt.Suggest.MinConf = 2 // 關閉詞補全，單獨觀察神經提示
-	s.Rerank = rerank.Options{Weight: 1, HintGap: gap, Scorer: rankFunc(func(r rerank.Request) ([]float64, error) {
-		return make([]float64, len(r.Candidates)), nil // 全 0：融合分數等於引擎分數
+	s.Opt.Suggest.MinConf = 2 // 關閉詞補全
+	s.Rerank = rerank.Options{Weight: 1, Scorer: rankFunc(func(r rerank.Request) ([]float64, error) {
+		return make([]float64, len(r.Candidates)), nil
 	})}
-	return s
-}
-
-func TestNeuralHintShowsCloseSecondAndTabLocksIt(t *testing.T) {
-	s := hintSession(100)
 	typeSyl(s, "ㄨㄛˇ")
 	snap := typeSyl(s, "ㄐㄧㄥˇ")
-	if snap.SuggestionEdit == nil || snap.Suggestion != snap.SuggestionEdit.Text {
-		t.Fatalf("missing neural hint: %+v", snap)
+	if snap.Suggestion != "" {
+		t.Fatalf("神經次佳跳了小視窗：%q", snap.Suggestion)
 	}
-	want, shown := snap.SuggestionEdit.Text, snap.Text()
-	if want == shown {
-		t.Fatalf("hint repeats the shown text %q", shown)
-	}
-	after := key(s, proto.KeyTab)
-	if after.Text() != want || len(s.locks) == 0 {
-		t.Fatalf("Tab did not accept hint: got %q want %q locks=%v", after.Text(), want, s.locks)
-	}
-	if after.Suggestion != "" {
-		t.Fatalf("hint remained after acceptance: %q", after.Suggestion)
-	}
-	if got := s.Handle(proto.Request{Type: proto.Commit}); got.Commit != want {
-		t.Fatalf("commit %q want %q", got.Commit, want)
-	}
-}
-
-// 同一段有手選時照樣提示：手選的字提示裡一樣（候選都遵守鎖定），Tab 只換其他的字，手選的字還是手選（P8）。
-func TestNeuralHintAroundManualPick(t *testing.T) {
-	s := hintSession(100)
-	typeSyl(s, "ㄨㄛˇ")
-	key(s, proto.KeyDown)
-	s.Handle(proto.Request{Type: proto.Select, Index: 0}) // 選畫面上的「我」：鎖定
-	pick := s.locks[0]
-	snap := typeSyl(s, "ㄐㄧㄥˇ")
-	if snap.SuggestionEdit == nil || snap.Suggestion == snap.Text() {
-		t.Fatalf("有手選的段沒有提示：%+v", snap)
-	}
-	want := snap.SuggestionEdit.Text
-	if after := key(s, proto.KeyTab); after.Text() != want || s.locks[0] != pick {
-		t.Fatalf("Tab：%q 要 %q，手選 %v → %v", after.Text(), want, pick, s.locks[0])
-	}
-}
-
-// 提示的詞包住手選的字（decode 允許「我再」包住鎖定的「我」）：手選照舊，只鎖其餘的字；手選的字跟提示不同、
-// 或手選跨出提示的詞時不接受。
-func TestAcceptHintKeepsManualPickInsideWord(t *testing.T) {
-	pick := decode.Lock{Word: "我", Len: 1}
-	hint := neuralHint{text: "我再", replace: "我在", segs: []decode.Seg{{Start: 0, End: 2, Word: "我再"}}}
-	s := newSession()
-	s.locks, s.hint = map[int]decode.Lock{0: pick}, &hint
-	if !s.acceptHint() || len(s.locks) != 2 || s.locks[0] != pick || s.locks[1] != (decode.Lock{Word: "再", Len: 1, Suggested: true}) {
-		t.Fatalf("包住手選的提示：%v", s.locks)
-	}
-	for _, locks := range []map[int]decode.Lock{{0: {Word: "你", Len: 1}}, {1: {Word: "再見", Len: 2}}} {
-		s.locks, s.hint = locks, &hint
-		if s.acceptHint() || s.hint == nil {
-			t.Errorf("跟手選衝突的提示不該接受：%v", locks)
-		}
-	}
-}
-
-func TestNeuralHintDisabledAtZeroGap(t *testing.T) {
-	s := hintSession(0)
-	typeSyl(s, "ㄨㄛˇ")
-	if snap := typeSyl(s, "ㄐㄧㄥˇ"); snap.Suggestion != "" || s.hint != nil {
-		t.Fatalf("hint shown with gap 0: %+v", snap)
+	if after := key(s, proto.KeyTab); after.Text() != snap.Text() || len(s.locks) != 0 {
+		t.Fatalf("Tab：%q 鎖 %v，要不動", after.Text(), s.locks)
 	}
 }
 
@@ -450,21 +391,6 @@ func TestNeuralKeepsShownChoicesWhenNBestOverflows(t *testing.T) {
 	}
 	if got := s.Handle(proto.Request{Type: proto.Commit}).Commit; got != want {
 		t.Fatalf("commit %q want %q", got, want)
-	}
-}
-
-// 神經次佳跟首選只差異體字（下週／下周）時不跳小視窗，其他同音字照跳。
-func TestVariantOnly(t *testing.T) {
-	for _, tc := range []struct {
-		a, b string
-		want bool
-	}{
-		{"下週", "下周", true}, {"姐姐", "姊姊", true}, {"台灣", "臺灣", true},
-		{"下週", "下週", false}, {"再見", "在見", false}, {"週末", "周末一", false}, {"台週", "臺周", true},
-	} {
-		if got := variantOnly(tc.a, tc.b); got != tc.want {
-			t.Errorf("%s／%s：%v", tc.a, tc.b, got)
-		}
 	}
 }
 

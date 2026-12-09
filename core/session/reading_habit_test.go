@@ -144,7 +144,7 @@ func TestReadingHabitOvercomesPrefixGuardOnlyForObservedPair(t *testing.T) {
 // 統計與神經共用同一套語意：習慣讓統計首選換上來時，評分器不得換回去；習慣退掉之後交回評分器。
 func TestReadingHabitAndNeuralShareTheSameSemantics(t *testing.T) {
 	s, m := newHabitSession(t)
-	s.Rerank = rerank.Options{Weight: 2, HintGap: 100, Scorer: rankFunc(func(r rerank.Request) ([]float64, error) {
+	s.Rerank = rerank.Options{Weight: 2, Scorer: rankFunc(func(r rerank.Request) ([]float64, error) {
 		scores := make([]float64, len(r.Candidates))
 		for i, c := range r.Candidates {
 			// 評分器照語料偏好「的城市」，但兩個寫法都說得通；「新」後面則清楚指向城市。
@@ -262,7 +262,7 @@ func TestReadingHabitJudgedByDecoderLift(t *testing.T) {
 		if got != 0 || full(m) <= 0 || gap > full(m) {
 			t.Fatalf("測試前提：解碼器沒有加分、分差在原始習慣分數以內：got %v gap %v 原始 %v", got, gap, full(m))
 		}
-		s.Rerank = rerank.Options{Weight: 2, HintGap: 100, Scorer: strong}
+		s.Rerank = rerank.Options{Weight: 2, Scorer: strong}
 		if got := habitShown(s, r); got != "修程式嗎" {
 			t.Errorf("沒靠習慣的手選詞要照 #96 保護：%q", got)
 		}
@@ -276,7 +276,7 @@ func TestReadingHabitJudgedByDecoderLift(t *testing.T) {
 		if got != 0 || full(m) <= 0 || gap > full(m) {
 			t.Fatalf("測試前提：解碼器沒有加分、分差在原始習慣分數以內：got %v gap %v 原始 %v", got, gap, full(m))
 		}
-		s.Rerank = rerank.Options{Weight: 2, HintGap: 100, Scorer: strong}
+		s.Rerank = rerank.Options{Weight: 2, Scorer: strong}
 		if got := habitShown(s, r); got != "改程式" {
 			t.Errorf("沒靠習慣的手選詞要照 #96 保護：%q", got)
 		}
@@ -292,7 +292,7 @@ func TestReadingHabitJudgedByDecoderLift(t *testing.T) {
 		if want := 2 * full(m); got != want || gap <= full(m) || gap > want {
 			t.Fatalf("測試前提：解碼器加兩份、分差落在一份到兩份之間：got %v want %v gap %v", got, want, gap)
 		}
-		s.Rerank = rerank.Options{Weight: 2, HintGap: 100, Scorer: mild}
+		s.Rerank = rerank.Options{Weight: 2, Scorer: mild}
 		if got := habitShown(s, r); got != "改程式" {
 			t.Errorf("靠兩份習慣分數當上首選的詞，評分器沒有壓倒性把握時不換：%q", got)
 		}

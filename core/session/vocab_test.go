@@ -33,7 +33,7 @@ func TestNeuralKeepsCustomWord(t *testing.T) {
 	m := personal.NewModel(lex, sys)
 	s := New(m)
 	s.Opt.PrefixAware = false
-	s.Rerank = rerank.Options{Weight: 2, HintGap: 100, Scorer: rankFunc(func(r rerank.Request) ([]float64, error) {
+	s.Rerank = rerank.Options{Weight: 2, Scorer: rankFunc(func(r rerank.Request) ([]float64, error) {
 		scores := make([]float64, len(r.Candidates))
 		for i, c := range r.Candidates {
 			scores[i] = 13 * float64(strings.Count(c.Text, "宜"))

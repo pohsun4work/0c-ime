@@ -202,18 +202,12 @@ func TestEnglishInsertionDoesNotReselectSplitWord(t *testing.T) {
 	}
 }
 
-func TestMultiplePendingLiteralsRemainIndependent(t *testing.T) {
+// 退格前不是英文詞、縮寫或數字的英數（jiAvB），退格後照一般打字判斷：退格三次再打 3 是 我。
+func TestBackspacedGibberishRetypes(t *testing.T) {
 	s := newSession()
-	key(s, "j")
-	key(s, "i")
-	key(s, "A")
-	key(s, "v")
-	key(s, "B")
-	key(s, proto.KeyBackspace) // 還原 ㄒ
-	key(s, proto.KeyBackspace) // 刪 ㄒ
-	key(s, proto.KeyBackspace) // 刪 A、還原 ㄨㄛ
+	keys(s, "j", "i", "A", "v", "B", proto.KeyBackspace, proto.KeyBackspace, proto.KeyBackspace)
 	if snap := key(s, "3"); snap.Text() != "我" {
-		t.Fatalf("多段混合輸入逐段退格後仍能接續原注音：%+v", snap)
+		t.Fatalf("退格留下的 ji 再打 3：%q", snap.Text())
 	}
 }
 

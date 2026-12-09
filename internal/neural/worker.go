@@ -143,7 +143,6 @@ type Manifest struct {
 	DictionarySHA256 string            `json:"dictionary_sha256"`
 	Weight           float64           `json:"weight"`
 	Margin           float64           `json:"margin"`
-	HintGap          float64           `json:"hint_gap"`
 	TextWeight       float64           `json:"text_weight"`
 	TextMargin       float64           `json:"text_margin"`
 	NeutralExpand    float64           `json:"neutral_expand_penalty"`
@@ -167,7 +166,7 @@ func (m Manifest) desktopUnknownTones() bool { return false }
 // 有 text task 的序列模型套件另給 Texts（混打切法比較）；worker 就緒時沒宣告 rerank.ModeTexts 的話，ScoreTexts 在本機就回錯誤、照規則。
 func (m Manifest) options(scorer rerank.Scorer) rerank.Options {
 	o := rerank.Options{Scorer: scorer, Weight: m.Weight, Margin: m.Margin, AllowPartial: m.AllowPartial,
-		ContextRunes: contextRunes(m), HintGap: m.HintGap, TextWeight: m.TextWeight, TextMargin: m.TextMargin,
+		ContextRunes: contextRunes(m), TextWeight: m.TextWeight, TextMargin: m.TextMargin,
 		NeutralExpand: m.NeutralExpand, NeutralBases: neutralBases(m),
 		UnknownTones: m.desktopUnknownTones(), Bases: m.bases, Chars: m.chars,
 		ContextlessWeight: min(m.Weight, rerank.DesktopContextlessWeight), ShortContextlessWeight: min(m.Weight, rerank.DesktopShortContextlessWeight),
@@ -296,7 +295,7 @@ func loadManifest(c Config) (Manifest, error) {
 	if err = json.Unmarshal(b, &m); err != nil {
 		return m, err
 	}
-	if !validContract(m) || len(m.DictionarySHA256) != 64 || m.DictionarySHA256 != c.DictionarySHA256 || !(m.Weight > 0) || math.IsInf(m.Weight, 0) || !(m.Margin >= 0) || math.IsInf(m.Margin, 0) || !(m.HintGap >= 0) || math.IsInf(m.HintGap, 0) ||
+	if !validContract(m) || len(m.DictionarySHA256) != 64 || m.DictionarySHA256 != c.DictionarySHA256 || !(m.Weight > 0) || math.IsInf(m.Weight, 0) || !(m.Margin >= 0) || math.IsInf(m.Margin, 0) ||
 		!(m.TextWeight >= 0) || math.IsInf(m.TextWeight, 0) || !(m.TextMargin >= 0) || math.IsInf(m.TextMargin, 0) ||
 		!(m.NeutralExpand >= 0) || math.IsInf(m.NeutralExpand, 0) || m.NeutralExpand > 0 && len(m.NeutralTolerant) == 0 {
 		return m, errors.New("neural manifest contract mismatch")

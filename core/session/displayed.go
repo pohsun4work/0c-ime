@@ -55,9 +55,9 @@ func (s *Session) decodeAroundUnreadable() map[int]string {
 		return false
 	}
 	// 只是顯示用的解碼，不能改掉候選查詢沿用的前文、證據與更正設定；神經選字借用 path 逐段送出，
-	// 完成後還原（保底狀態沒有路徑，也不留神經次佳提示）。
-	saved, path, hint, left := *s.dec, s.path, s.hint, s.neuralLeft
-	defer func() { *s.dec, s.path, s.hint, s.neuralLeft = saved, path, hint, left }()
+	// 完成後還原（保底狀態沒有路徑）。
+	saved, path, left := *s.dec, s.path, s.neuralLeft
+	defer func() { *s.dec, s.path, s.neuralLeft = saved, path, left }()
 	var segs []decode.Seg // 字面符號與各段解出的詞，依位置排列
 	var runs [][2]int
 	for start := 0; start < len(lat); {

@@ -20,23 +20,11 @@ const rerankCacheLimit = 128
 // 個人資料，記下算出它時的個人資料版本（Gen 與時鐘），版本沒變就不重算。版本變了而排除結果相同時
 // 沿用原決策，與把 vetoed 放進鍵值的做法結果相同。
 type rerankEntry struct {
-	gen      int
-	time     int64
-	vetoed   []bool
-	habit    []bool
-	decision rerankDecision
-}
-
-// rerankDecision 是一段的排序結果：顯示的候選、融合分數最接近它的次佳候選與兩者差距。
-type rerankDecision struct {
-	winner, second int
-	gap            float64
-}
-
-// neuralHint 是最後一段的次佳候選；以既有替換提示呈現，Tab 逐詞鎖定後成為手選。
-type neuralHint struct {
-	replace, text string
-	segs          []decode.Seg
+	gen    int
+	time   int64
+	vetoed []bool
+	habit  []bool
+	winner int
 }
 
 // rerankPath 僅在本次輸入事件的同步決策窗口內執行。沒有背景回呼可寫入 session。
@@ -45,7 +33,6 @@ type neuralHint struct {
 // 單音節段（例：已提交「有下載失敗」後單獨打 ㄇㄚ）只在套件宣告 TextWeight 時以 ModeText
 // 評分：句尾助詞常被打成一聲，讀音會偏向「媽」，改由前文決定。
 func (s *Session) rerankPath() {
-	s.hint = nil
 	if !s.rerankAllowed() {
 		return
 	}
@@ -107,12 +94,10 @@ func (s *Session) rerankable(start, end int) bool {
 	return true
 }
 
-// segMemo 記下某段上次跑完時的輸入摘要、提示與套用的 winner 段。摘要相同就重放，不重跑 N-best。
-// hint 存複本：代名詞習慣會在 rerankSegment 之後原地改 s.hint。
+// segMemo 記下某段上次跑完時的輸入摘要與套用的 winner 段。摘要相同就重放，不重跑 N-best。
 type segMemo struct {
 	digest string
-	hint   *neuralHint
-	chosen []decode.Seg // 上次套用的 winner 段（絕對位置）；decode 每鍵重建 path，decision 每鍵由快取重放
+	chosen []decode.Seg // 上次套用的 winner 段（絕對位置）；decode 每鍵重建 path，winner 每鍵由快取重放
 }
 
 // rerankSegment 以與 decodeWithLiterals 相同的段落設定取 N-best；段內顯示必須等於 N-best 首選，
@@ -123,12 +108,7 @@ func (s *Session) rerankSegment(lat input.Lattice, start, end int) {
 	digest := s.segRerankDigest(start, end, shown, before)
 	if m, ok := s.rerankMemo[start]; ok && m.digest == digest && !s.noCaches {
 		s.rerankMemoHits++
-		// decodeWithLiterals 每鍵重建整條 path，所以 winner 與提示仍要重放。
-		if m.hint != nil {
-			h := *m.hint
-			h.segs = slices.Clone(m.hint.segs)
-			s.hint = &h
-		}
+		// decodeWithLiterals 每鍵重建整條 path，所以 winner 仍要重放。
 		if first < 0 || m.chosen == nil {
 			return
 		}
@@ -143,13 +123,7 @@ func (s *Session) rerankSegment(lat input.Lattice, start, end int) {
 	if s.rerankMemo == nil {
 		s.rerankMemo = map[int]segMemo{}
 	}
-	var hint *neuralHint
-	if s.hint != nil { // 只有最後一段會設提示；body 內已檢查 end
-		h := *s.hint
-		h.segs = slices.Clone(s.hint.segs)
-		hint = &h
-	}
-	s.rerankMemo[start] = segMemo{digest: digest, hint: hint, chosen: chosen}
+	s.rerankMemo[start] = segMemo{digest: digest, chosen: chosen}
 }
 
 // segPathWords 依目前顯示路徑切出段內顯示與段前文字；cross 表示顯示段跨越段邊界。
@@ -207,10 +181,10 @@ func (s *Session) segRerankDigest(start, end int, shown, before string) string {
 	b.WriteString(strconv.FormatBool(start == 0 && s.digitBefore()))
 	b.WriteByte('|')
 	b.WriteString(s.contextLeft(start))
-	fmt.Fprintf(&b, "|%d|%v|%d|%v|%v|%v|%v|%v|%d|%g|%g|%g|%g|%g|%g|%g|%s|%v|%d|%d",
+	fmt.Fprintf(&b, "|%d|%v|%d|%v|%v|%v|%v|%v|%d|%g|%g|%g|%g|%g|%g|%s|%v|%d|%d",
 		s.model.Gen, s.model.Store.Time, s.Rerank.ContextRunes, s.Opt.SeparateContinuation, s.Opt.PrefixAware, s.Opt.FuzzyAuto, s.documentEnabled,
 		end == len(s.syls), s.Opt.Beam, s.Opt.Continue, s.Opt.DocumentContextWeight,
-		s.Rerank.Weight, s.Rerank.Margin, s.Rerank.HintGap, s.Rerank.TextWeight, s.Rerank.TextMargin,
+		s.Rerank.Weight, s.Rerank.Margin, s.Rerank.TextWeight, s.Rerank.TextMargin,
 		s.Fuzzy.Key(), s.Rerank.AllowPartial, start, end)
 	// 手機：沒前文的權重、未知聲調。
 	fmt.Fprintf(&b, "|%g|%g|%d|%v", s.Rerank.ContextlessWeight, s.Rerank.ShortContextlessWeight, s.Rerank.ShortContextlessSyllables, s.Rerank.UnknownTones)
@@ -277,7 +251,7 @@ func (s *Session) rerankSegmentBody(lat input.Lattice, start, end int, shown, be
 			if err != nil {
 				return nil, false // 不快取失敗；下次按鍵可再試
 			}
-			entry.decision = decide(rows, scores, weight, margin, keepHabit(vetoed, habit, scores, weight))
+			entry.winner = decide(rows, scores, weight, margin, keepHabit(vetoed, habit, scores, weight))
 		}
 		entry.gen, entry.time, entry.vetoed, entry.habit = s.model.Gen, s.model.Store.Time, vetoed, habit
 		if s.rerankCache == nil || len(s.rerankCache) >= rerankCacheLimit {
@@ -285,17 +259,7 @@ func (s *Session) rerankSegmentBody(lat input.Lattice, start, end int, shown, be
 		}
 		s.rerankCache[key] = entry
 	}
-	decision := entry.decision
-	if end == len(s.syls) && opt.HintGap > 0 && decision.second >= 0 && decision.gap < opt.HintGap && plainSegments(rows[decision.second].Segments) {
-		hint := &neuralHint{text: rows[decision.second].Text, replace: rows[decision.winner].Text}
-		for _, g := range rows[decision.second].Segments {
-			g.Start += start
-			g.End += start
-			hint.segs = append(hint.segs, g)
-		}
-		s.hint = hint
-	}
-	winner := decision.winner
+	winner := entry.winner
 	if winner <= 0 {
 		return nil, true
 	}
@@ -306,35 +270,6 @@ func (s *Session) rerankSegmentBody(lat input.Lattice, start, end int, shown, be
 	}
 	s.path = slices.Concat(s.path[:first], chosen, s.path[last+1:])
 	return chosen, true
-}
-
-// variantOf 把寫法不同、意思一樣的字換成同一個（周 → 週）：只差這些字的（下週／下周）不當神經次佳（decide）。
-var variantOf = func() map[rune]rune {
-	m := map[rune]rune{}
-	rs := []rune("週周姐姊台臺裡裏著着線綫群羣汙污峰峯床牀鉤鈎嘆歎豔艷麵麪啟啓眾衆為爲祕秘溼濕恆恒敘敍冊册盃杯")
-	for i := 0; i+1 < len(rs); i += 2 {
-		m[rs[i+1]] = rs[i]
-	}
-	return m
-}()
-
-func variantOnly(a, b string) bool {
-	ra, rb := []rune(a), []rune(b)
-	if a == b || len(ra) != len(rb) {
-		return false
-	}
-	canon := func(r rune) rune {
-		if c, ok := variantOf[r]; ok {
-			return c
-		}
-		return r
-	}
-	for i := range ra {
-		if canon(ra[i]) != canon(rb[i]) {
-			return false
-		}
-	}
-	return true
 }
 
 // extendShownK 是每組鎖定另取的候選數：延伸部分的首選與一個替代。
@@ -759,97 +694,22 @@ func rerankKey(r rerank.Request) string {
 	return b.String()
 }
 
-// decide 依 rerank.Choose 決定顯示的候選，另找融合分數最高的其他候選作為提示；分數無效時不提示。
-// vetoed 的候選推翻了使用者明確的選擇，既不顯示也不提示；原首選 rows[0] 不會被排除。
-func decide(rows []decode.Hypothesis, scores []float64, weight, margin float64, vetoed []bool) rerankDecision {
-	if len(rows) != len(scores) {
-		return rerankDecision{winner: rerank.Choose(rows, scores, weight, margin), second: -1}
+// decide 依 rerank.Choose 決定顯示的候選。vetoed 的候選推翻了使用者明確的選擇，不顯示；原首選 rows[0] 不會被排除。
+func decide(rows []decode.Hypothesis, scores []float64, weight, margin float64, vetoed []bool) int {
+	if len(rows) != len(scores) || vetoed == nil {
+		return rerank.Choose(rows, scores, weight, margin)
 	}
-	if vetoed != nil {
-		var keptRows []decode.Hypothesis
-		var keptScores []float64
-		var index []int
-		for i := range rows {
-			if i == 0 || !vetoed[i] {
-				keptRows = append(keptRows, rows[i])
-				keptScores = append(keptScores, scores[i])
-				index = append(index, i)
-			}
-		}
-		d := decide(keptRows, keptScores, weight, margin, nil)
-		d.winner = index[d.winner]
-		if d.second >= 0 {
-			d.second = index[d.second]
-		}
-		return d
-	}
-	d := rerankDecision{winner: rerank.Choose(rows, scores, weight, margin), second: -1}
-	fused := make([]float64, len(rows))
-	for i, c := range rows {
-		fused[i] = c.LogScore + weight*scores[i]
-		if !finite(fused[i]) {
-			return d
-		}
-	}
+	var keptRows []decode.Hypothesis
+	var keptScores []float64
+	var index []int
 	for i := range rows {
-		if i != d.winner && !variantOnly(rows[i].Text, rows[d.winner].Text) && (d.second < 0 || fused[i] > fused[d.second]) {
-			d.second = i
+		if i == 0 || !vetoed[i] {
+			keptRows = append(keptRows, rows[i])
+			keptScores = append(keptScores, scores[i])
+			index = append(index, i)
 		}
 	}
-	if d.second >= 0 {
-		d.gap = fused[d.winner] - fused[d.second]
-	}
-	return d
+	return index[rerank.Choose(keptRows, keptScores, weight, margin)]
 }
 
 func finite(x float64) bool { return x == x && x-x == 0 }
-
-// plainSegments：提示接受時逐詞鎖定，只允許完整的詞典詞（不含未打完的前綴或錯字修正）。
-func plainSegments(segs []decode.Seg) bool {
-	for _, g := range segs {
-		if g.Partial || g.Correction {
-			return false
-		}
-	}
-	return len(segs) > 0
-}
-
-// acceptHint 把提示候選逐詞鎖定（視同手選），之後解碼必須顯示該候選。提示的詞包住手選的字時（候選都遵守鎖定，
-// 那幾個字一樣，同 decode 的 allowed），手選照舊，只鎖詞裡其餘的字（我在〔我再〕選過「我」：Tab 只換 再）。
-func (s *Session) acceptHint() bool {
-	h := s.hint
-	if h == nil {
-		return false
-	}
-	add := map[int]decode.Lock{}
-	for _, g := range h.segs {
-		word := []rune(g.Word)
-		var held []int
-		for at, l := range s.locks {
-			if at >= g.End || at+l.Len <= g.Start {
-				continue
-			}
-			if at < g.Start || at+l.Len > g.End || len(word) != g.End-g.Start || string(word[at-g.Start:at-g.Start+l.Len]) != l.Word {
-				return false // 不跨越既有手選
-			}
-			held = append(held, at)
-		}
-		if len(held) == 0 {
-			add[g.Start] = decode.Lock{Word: g.Word, Len: g.End - g.Start, Suggested: true}
-			continue
-		}
-		slices.Sort(held)
-		from := g.Start
-		for _, at := range append(held, g.End) {
-			if at > from {
-				add[from] = decode.Lock{Word: string(word[from-g.Start : at-g.Start]), Len: at - from, Suggested: true}
-			}
-			if at < g.End {
-				from = at + s.locks[at].Len
-			}
-		}
-	}
-	maps.Copy(s.locks, add)
-	s.hint = nil
-	return true
-}

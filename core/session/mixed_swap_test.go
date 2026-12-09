@@ -12,14 +12,14 @@ import (
 	"github.com/0c-biggo/0c-ime/core/zhuyin"
 )
 
-// swapSession 是 repairSession 加上 單（20 的 ㄉㄢ）與字典收的縮寫 png。
+// swapSession 是 repairSession 加上 單（20 的 ㄉㄢ）、內（so 的 ㄋㄟ 一聲沒有字）與字典收的縮寫 png。
 func swapSession() *Session {
 	s := repairSession()
-	for _, e := range []struct{ w, r string }{{"單", "ㄉㄢ"}, {"音", "ㄧㄣ"}} {
+	for _, e := range []struct{ w, r string }{{"單", "ㄉㄢ"}, {"音", "ㄧㄣ"}, {"內", "ㄋㄟˋ"}} {
 		s.model.Lex.(*lexicon.Mem).Add(lexicon.Entry{Surface: e.w, Reading: zhuyin.ParseReading(e.r), PRW: 1})
 	}
 	var words []english.Word
-	for _, w := range []string{"a", "hello", "png", "up", "upon"} {
+	for _, w := range []string{"a", "hello", "png", "up", "upon", "so", "some"} {
 		words = append(words, english.Word{Text: w, Weight: 65})
 	}
 	s.English = english.New(words)
@@ -43,12 +43,11 @@ func TestMixedDisplayIsSpaceResult(t *testing.T) {
 	}
 }
 
-// Tab 換成小視窗的那一個：字典收的縮寫換成修正讀音；沒有小視窗時 Tab 不動（數字顯示成注音時不跳，規格「小視窗」）。
-// 照空白的決定顯示的，決定有把握時不跳（gjn 不必問神經）。
-// 照順序組的注音不是英文詞時沒有另一個（wu0）。
+// Tab 換成小視窗的那一個：一聲沒有字的英文詞換成原按鍵；沒有小視窗時 Tab 不動：修正讀音（gjn）、數字（20）、
+// 照順序組的注音不是英文詞的（wu0）、照英文顯示的縮寫（png）不給注音（規格「小視窗」）。
 func TestMixedTabSwapsToTheOther(t *testing.T) {
 	for _, tc := range []struct{ keys, popup, tab, space string }{
-		{"gjn", "", "ㄙㄨ", "蘇"}, {"20", "", "ㄉㄢ", "單"}, {"png", "ㄕㄣ", "ㄕㄣ", "深"}, {"wu0", "", "ㄊㄧㄢ", "天"},
+		{"gjn", "", "ㄙㄨ", "蘇"}, {"20", "", "ㄉㄢ", "單"}, {"png", "", "png", "png "}, {"wu0", "", "ㄊㄧㄢ", "天"}, {"so", "so", "so", "so "},
 	} {
 		s := swapSession()
 		if got := mixedType(s, tc.keys); got.Suggestion != tc.popup || tc.popup != "" && got.SuggestedText() != tc.popup {
@@ -81,12 +80,13 @@ func TestMixedTabCompletionStays(t *testing.T) {
 	}
 }
 
-// Tab 是使用者主動選的，換了就不換回去（png 換成 ㄕㄣ 之後 Tab 不動）；換成的英文照樣補全
-// （up 換成原按鍵後跳〔upon〕，收下就定了）。小視窗就是下一次 Tab 換成的樣子。
+// Tab 是使用者主動選的，換了就不換回去；換成的英文照樣補全（so 換成原按鍵後跳〔some〕，收下就定了）。
+// 小視窗就是下一次 Tab 換成的樣子。
 func TestMixedTabStays(t *testing.T) {
 	for _, want := range [][]string{
-		{"up", "ㄧㄣ", "up", "upon", "upon"},
-		{"png", "png", "ㄕㄣ", "ㄕㄣ"},
+		{"so", "ㄋㄟ", "so", "some", "some"},
+		{"up", "ㄧㄣ", "ㄧㄣ"},
+		{"png", "png", "png"},
 	} {
 		s := swapSession()
 		prev := mixedType(s, want[0])
@@ -134,7 +134,7 @@ func TestMixedRightPicksKeys(t *testing.T) {
 		{"up", []string{proto.KeyRight, proto.KeyRight, " "}, "up "},
 		{"up", []string{proto.KeyRight, "s", "u", "3"}, "up你"},
 		{"up", []string{proto.KeyRight, proto.KeyBackspace}, "u"},
-		{"up", []string{proto.KeyRight, proto.KeyBackspace, "p"}, "ㄧㄣ"}, // 退格改過再打：整串照一般打字判斷
+		{"up", []string{proto.KeyRight, proto.KeyBackspace, "p"}, "up"}, // 退格留下的英數照字面
 		{"gjn", []string{proto.KeyRight, " "}, "gjn "},
 		{"20", []string{proto.KeyRight, " "}, "20 "},
 		{"png", []string{proto.KeyTab, proto.KeyRight, " "}, "png "},
@@ -174,7 +174,7 @@ func TestMixedCursorKeysKeepShown(t *testing.T) {
 	}
 }
 
-// 游標移走再回來，接著打字、退格跟沒移動一樣，Tab、↓ 選過的也是（up ← → 再打 on 是 upon、png Tab ← → 再打 x 是 pngx）。
+// 游標移走再回來，接著打字、退格跟沒移動一樣，Tab、↓ 選過的也是（up ← → 再打 on 是 upon、png ← → 再打 x 是 pngx）。
 func TestMixedCursorRoundTripKeepsTyping(t *testing.T) {
 	pickZhuyin := func(t *testing.T, s *Session) {
 		key(s, proto.KeyDown)
@@ -191,7 +191,8 @@ func TestMixedCursorRoundTripKeepsTyping(t *testing.T) {
 		{"up", pickZhuyin, []string{"o"}},
 		{"gjn", nil, []string{" "}},
 		{"20", nil, []string{" "}},
-		{"png", func(_ *testing.T, s *Session) { key(s, proto.KeyTab) }, []string{"x"}},
+		{"png", nil, []string{"x"}},
+		{"so", func(_ *testing.T, s *Session) { key(s, proto.KeyTab) }, []string{"x"}},
 	} {
 		moved, still := swapSession(), swapSession()
 		for _, s := range []*Session{moved, still} {
@@ -208,7 +209,7 @@ func TestMixedCursorRoundTripKeepsTyping(t *testing.T) {
 }
 
 // Tab 之後退格：收下的英文詞刪最後一個字母（hel Tab hello 退格 hell），換成的原按鍵刪最後一鍵；不跳小視窗，
-// 就此收尾時照字面（up Tab 退格空白是 u␣，不是 ㄧ）。接著打字母、數字時整串照一般打字判斷（hell 再打 o 是 hello、
+// 就此收尾時照字面（so Tab 退格空白是 s␣，不是 ㄋ）。接著打字母、數字時整串照一般打字判斷（hell 再打 o 是 hello、
 // hel 再打 pji3 是 help我）。沒退格時接著打的照舊另起一串（TestMixedTabLiteralStartsNewRun）。
 func TestMixedTabBackspaceTrims(t *testing.T) {
 	for _, tc := range []struct {
@@ -220,7 +221,7 @@ func TestMixedTabBackspaceTrims(t *testing.T) {
 		{"hel", 1, "hell", "", "hell "},
 		{"hel", 1, "hell", "o", "hello "},
 		{"hel", 2, "hel", "pji3", "help我 "},
-		{"up", 1, "u", "", "u "},
+		{"so", 1, "s", "", "s "},
 	} {
 		s := swapSession()
 		mixedType(s, tc.keys)
@@ -275,7 +276,6 @@ func TestMixedRepairedBackspaceFollowsDisplay(t *testing.T) {
 	}{
 		{"gjn", []string{"ㄙ", ""}},
 		{"wu//", []string{"ㄊㄧ", "ㄊ", ""}},
-		{"png\tTab\t", []string{"ㄕ", ""}},
 	} {
 		s := swapSession()
 		for _, k := range splitProbeKeys(tc.keys) {

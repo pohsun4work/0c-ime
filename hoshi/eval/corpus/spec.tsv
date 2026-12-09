@@ -15,7 +15,7 @@ mix-10	ps52k7	ps5的	保留官方：型號詞表
 mix-11	npm␣	npm␣	P5；官方 ㄙㄩㄣ（規格寫「npm」，後面的空白照打）
 mix-12	cpu␣	cpu␣	P5；官方 ㄏㄧㄣ（規格寫「cpu」，後面的空白照打）
 mix-13	nm{Enter}	nm	P5；官方送出 ㄙㄩ
-mix-14	url␣	交	保留官方：反過來打的英文字
+mix-14	url␣	url␣	P12：縮寫清單蓋過排正；官方 交
 mix-15	e(	e(	P5；官方 ㄍ（
 mix-16	e{KP2}e	e2e	P5；官方 ㄍ2e
 mix-17	go␣up␣and␣down	go␣up␣and␣down	P7：看後面打的英文換回英數，up␣ 用掉的空白要還回來（華碩打到 an 換回 up）；官方 go␣音and␣down
@@ -70,8 +70,8 @@ typo-34	2d04	2看	P11
 typo-35	2e93	2改	P11；華碩 改
 typo-36	12wk4	12特	P11：前面緊接數字不丟
 tab-01	ul4m/4␣png␣a87	要用␣png␣嗎	P6：字典收的縮寫照英文，空白照打；官方 png 是 pig
-tab-02	png{Tab}␣	身	P6：Tab 換成修正讀音 ㄕㄣ
-tab-03	ssl{Tab}␣	孬	P6：Tab 換成合併冗餘音的 ㄋㄠ
+tab-02	png{Tab}␣	png␣	P12：小視窗不給換成注音，Tab 不動；P6 原本換成 ㄕㄣ → 身
+tab-03	ssl{Tab}␣	ssl␣	P12：同上；P6 原本換成 ㄋㄠ → 孬
 tab-04	20␣	單	保留官方（#162）
 tab-05	20{Tab}␣	單	P9：數字顯示注音時不跳小視窗，Tab 不動（規格「小視窗」）；P6 原本 Tab 換成原按鍵 20␣
 tab-06	gjn{Enter}	ㄙㄨ	P6：組字區顯示空白的結果 ㄙㄨ，Enter 照畫面送出
@@ -177,3 +177,34 @@ num-58	184184	爸爸	P9：沒有前文時查字典，組得成詞照字
 num-59	28604	答案	P9：沒有前文時查字典，組得成詞照字
 num-60	28604:1	達04:1	P9：只用數字鍵打出的 案 接數字寫法換回數字；官方 答案:1
 num-61	28604:␣1	答案: ㄅ	P9：冒號後面不是數字照常；官方 答案: 1
+cz-01	ms␣	ms␣	P12：縮寫清單；官方 ㄋㄩ
+cz-02	kb␣	kb␣	P12：縮寫清單；官方 ㄖㄜ
+cz-03	us␣	us␣	P12：縮寫清單；官方 ㄋㄧ
+cz-04	rpm␣	rpm␣	P12：縮寫清單；官方 均
+cz-05	55␣ms␣	55␣ms␣	P12：縮寫清單；官方 55␣ㄋㄩ
+cz-06	ms3	女	P12：縮寫清單只管顯示和空白，聲調鍵照常組字
+cz-07	hp␣	參	P12：hp 不收
+cz-08	r␣	r␣	P12：一聲沒字的單獨聲母出原按鍵加空白；官方 ㄐ
+cz-09	n␣	斯	P12：一聲有字的照字
+cz-10	ok␣i␣	ok␣喔	P12：前面是英文詞時單獨一個字母照注音
+cz-11	for␣i␣in	for␣i␣in	P12：後面接了字看整段
+cz-12	go{Tab}	go	P12：一聲沒字的英文詞顯示 ㄕㄟ，Tab 換成原按鍵
+cz-13	go{Tab}␣	go␣	P12
+cz-14	go␣	go␣	P12
+cz-15	go6	誰	P12
+cz-16	au/␣	ㄇㄧㄥ	P12：一聲沒字的留注音；官方 a應
+cz-17	ao␣	ㄇㄟ	P12：同上；官方 ao␣
+cz-18	su/␣	ㄋㄧㄥ	P12
+cz-19	go␣up4	go␣印	P12
+cz-20	u4g6-4{Tab}	億十二	P12：沒有小視窗時 Tab 不動（模型次佳不跳）
+cz-21	202{Backspace}	20	P12：退格留下的英數照字面
+cz-22	202{Backspace}4	204	P12；官方 但
+cz-23	cpi{Backspace}u	cpu	P12
+cz-24	cpu{Backspace}3	cp3	P12；官方 很
+cz-25	20{Backspace}03	膽	P12：畫面是注音的照常
+cz-26	ji3npm{Backspace}	我np	P12
+cz-27	ru␣e.4/fu4u,4	機構/企業	P12：符號形狀鍵在字的開頭，排正和當符號給模型選
+cz-28	ao{Right}{Tab}	aorta	P12：→ 換成原按鍵後照樣補全（詞頻字典第一個是 aorta）
+cz-29	gllll␣	稍	P12
+cz-30	ji3.{Enter}	我ㄡ	P12
+cz-31	ji3vuj{Backspace};3	我想	P12：退格前是組不成音節的亂碼，照一般打字判斷

@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/0c-biggo/0c-ime/core/decode"
 	"github.com/0c-biggo/0c-ime/core/lexicon"
 	"github.com/0c-biggo/0c-ime/core/lm"
 	"github.com/0c-biggo/0c-ime/core/personal"
@@ -130,11 +129,11 @@ func TestPronounForgetClearsHabit(t *testing.T) {
 	}
 }
 
-// 神經選字因語境改選「她」時同樣改回中性字，也不以 Tab 提示建議改成「她」。
+// 神經選字因語境改選「她」時同樣改回中性字，小視窗也不建議改成「她」。
 func TestPronounNeuralNeitherSwitchesNorSuggests(t *testing.T) {
 	s := newPronounSession()
 	sawVariant := false
-	s.Rerank = rerank.Options{Weight: 1, HintGap: 100, Scorer: rankFunc(func(r rerank.Request) ([]float64, error) {
+	s.Rerank = rerank.Options{Weight: 1, Scorer: rankFunc(func(r rerank.Request) ([]float64, error) {
 		scores := make([]float64, len(r.Candidates))
 		for i, c := range r.Candidates {
 			if strings.ContainsRune(c.Text, '她') {
@@ -152,21 +151,5 @@ func TestPronounNeuralNeitherSwitchesNorSuggests(t *testing.T) {
 	}
 	if got := commitText(s); got != "他很好" {
 		t.Fatalf("提交：%q", got)
-	}
-}
-
-// 以 Tab 接受神經提示後提交，提示中的代名詞不算明確選取。
-func TestPronounAcceptedHintIsNotExplicit(t *testing.T) {
-	s := newPronounSession()
-	typeAll(s, "ㄊㄚ ㄏㄣˇ ㄏㄠˇ")
-	s.hint = &neuralHint{text: "他很好", replace: s.snapshot().Text(), segs: []decode.Seg{{Word: "他", Start: 0, End: 1}, {Word: "很", Start: 1, End: 2}, {Word: "好", Start: 2, End: 3}}}
-	if !s.acceptHint() {
-		t.Fatal("接受提示失敗")
-	}
-	if got := commitText(s); got != "他很好" {
-		t.Fatalf("提交：%q", got)
-	}
-	if all := s.model.Store.Pronouns["他"].All; all.ManualNeutral != 0 || all.Neutral == 0 {
-		t.Fatalf("接受提示應只算被動用法：%+v", all)
 	}
 }

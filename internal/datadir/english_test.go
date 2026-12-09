@@ -102,7 +102,7 @@ func TestFullEnglishPackKeepsFirstToneChinese(t *testing.T) {
 		return snap
 	}
 	do(proto.Request{Type: proto.Key, Key: "u"})
-	if snap := do(proto.Request{Type: proto.Key, Key: "p"}); snap.Text() != "ㄧㄣ" || snap.Suggestion != "up" { // Tab 換成原按鍵
+	if snap := do(proto.Request{Type: proto.Key, Key: "p"}); snap.Text() != "ㄧㄣ" || snap.Suggestion != "" { // 一聲有字，不跳小視窗
 		t.Fatalf("pending: %+v", snap)
 	}
 	do(proto.Request{Type: proto.Key, Key: " "})
