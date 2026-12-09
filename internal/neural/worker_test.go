@@ -116,7 +116,7 @@ func child(t *testing.T, mode string) *Worker {
 }
 func contextChild(t *testing.T, schema, policy string) *Worker {
 	t.Helper()
-	return startChild(t, "context", Manifest{Schema: schema, ContextPolicy: policy, Weight: 1, Margin: 2, HintGap: 1.5}, 20*time.Millisecond)
+	return startChild(t, "context", Manifest{Schema: schema, ContextPolicy: policy, Weight: 1, Margin: 2}, 20*time.Millisecond)
 }
 func textsChild(t *testing.T, mode string, timeout time.Duration) *Worker {
 	t.Helper()
@@ -148,7 +148,7 @@ func TestContractsAndContextPolicy(t *testing.T) {
 	}
 	sequence := contextChild(t, "zuin-sequence-runtime-v1", "confirmed_left_64")
 	opt := sequence.Options()
-	if scores, err := sequence.Score(r); err != nil || scores[0] != 6 || opt.ContextRunes != rerank.MaxContextRunes || opt.Weight != 1 || opt.Margin != 2 || opt.HintGap != 1.5 {
+	if scores, err := sequence.Score(r); err != nil || scores[0] != 6 || opt.ContextRunes != rerank.MaxContextRunes || opt.Weight != 1 || opt.Margin != 2 {
 		t.Fatalf("sequence context: %v %v %+v", scores, err, opt)
 	}
 }

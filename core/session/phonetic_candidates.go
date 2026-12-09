@@ -42,7 +42,7 @@ func oneSymbolApart(a, b zhuyin.Syllable) bool {
 	return edits+len(y)-j == 1
 }
 
-// phoneticWindow supplies explicit candidates and Tab previews only. It never
+// phoneticWindow supplies explicit candidates only. It never
 // changes decoded text or accepts input on its own. Each
 // suggestion is one complete 4–8 character lexicon entry with one symbol edit
 // in total, independent of dialect fuzzy settings. Context and accepted locks

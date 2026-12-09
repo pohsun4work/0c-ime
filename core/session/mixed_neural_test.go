@@ -1,7 +1,6 @@
 package session
 
 import (
-	"cmp"
 	"slices"
 	"strings"
 	"testing"
@@ -74,8 +73,9 @@ func TestMixedNeuralChoosesSplit(t *testing.T) {
 		{"換成照字面", "helloji3", map[string]float64{"helloji3": 0, "hello我": -10}, "helloji3"},
 		{"英數詞照字面", "mp3", map[string]float64{"mp3": 0, "允": -10}, "mp3"},
 		{"英數詞出字", "mp3", map[string]float64{"允": 0, "mp3": -10}, "允"},
-		{"英文字換回英文、空白還回來", "up ", map[string]float64{"up": 0, "音": -10}, "up "},
-		{"英文字照規則出字", "up ", map[string]float64{"音": 0, "up": -10}, "音"},
+		{"英文後面換回英文、空白還回來", "hello up ", map[string]float64{"up": 0, "音": -10}, "hello up "},
+		{"英文後面照規則出字", "hello up ", map[string]float64{"音": 0, "up": -10}, "hello 音"},
+		{"句首照規則出字", "up ", map[string]float64{"up": 0, "音": -10}, "音"},
 		// 第一次（qji3）照字面留著；接著打完 su3 時切成兩個音節（規則是 qji3你）
 		{"多個音節", "qji3su3", map[string]float64{"qji3": 0, "q我你": 0, "qji3你": -50}, "q我你"},
 	} {
@@ -87,11 +87,11 @@ func TestMixedNeuralChoosesSplit(t *testing.T) {
 
 // 各切法比所有同音字的機率加總：引擎選的代表 音 單獨輸給 up，音＋因 加起來贏。
 func TestMixedNeuralSumsHomophones(t *testing.T) {
-	if got := repairCommit(splitSession(map[string]float64{"up": -5, "音": -5.5, "因": -5.5}, nil), "up "); got != "音" {
-		t.Errorf("送出 %q，要 音", got)
+	if got := repairCommit(splitSession(map[string]float64{"up": -5, "音": -5.5, "因": -5.5}, nil), "hello up "); got != "hello 音" {
+		t.Errorf("送出 %q，要 hello 音", got)
 	}
-	if got := repairCommit(splitSession(map[string]float64{"up": -5, "音": -6, "因": -6}, nil), "up "); got != "up " {
-		t.Errorf("加起來也輸：送出 %q，要 up␣", got)
+	if got := repairCommit(splitSession(map[string]float64{"up": -5, "音": -6, "因": -6}, nil), "hello up "); got != "hello up " {
+		t.Errorf("加起來也輸：送出 %q，要 hello up␣", got)
 	}
 }
 
@@ -235,7 +235,7 @@ func TestMixedNeuralRevisitWindow(t *testing.T) {
 }
 
 // 組字區照空白的結果顯示：規則接空白切成英文＋中文的（aq8␣ 是 a趴）顯示 aㄆㄚ，神經判成照字面時顯示原按鍵；
-// 神經判成英文的 up 顯示 up，Tab 在它跟規則的 ㄧㄣ 之間換。空白直接用顯示時的決定，不再問一次神經。
+// 英文後面神經判成英文的 up 顯示 up，小視窗是英文補全。空白直接用顯示時的決定，不再問一次神經。
 func TestMixedDisplayFollowsSpace(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -252,25 +252,21 @@ func TestMixedDisplayFollowsSpace(t *testing.T) {
 		}
 	}
 	var seen []rerank.TextsRequest
-	s := splitSession(map[string]float64{"up": 0, "音": -1}, &seen) // 沒把握，有小視窗 Tab 才換
-	if got := mixedType(s, "up").Text(); got != "up" {
-		t.Fatalf("神經判成英文：顯示 %q", got)
+	s := splitSession(map[string]float64{"up": 0, "音": -1}, &seen)
+	if snap := mixedType(s, "hello up"); snap.Text() != "hello up" || snap.Suggestion != "upon" {
+		t.Fatalf("神經判成英文：顯示 %q、小視窗 %q", snap.Text(), snap.Suggestion)
 	}
 	// 不是按鍵的請求（不能問神經）不換掉神經的決定。
-	if got := s.Handle(proto.Request{Type: proto.Display, Columns: 5}).Text(); got != "up" {
+	if got := s.Handle(proto.Request{Type: proto.Display, Columns: 5}).Text(); got != "hello up" {
 		t.Errorf("欄數請求之後：%q", got)
 	}
-	if got := key(s, proto.KeyTab).Text(); got != "ㄧㄣ" {
-		t.Errorf("Tab 換成規則的注音：%q", got)
-	}
-	for i := range 3 { // Tab 換了就定了，再按不動
-		if got := key(s, proto.KeyTab).Text(); got != "ㄧㄣ" {
-			t.Errorf("第 %d 次 Tab：%q", i+2, got)
-		}
-	}
 	n := len(seen)
-	if got := key(s, " "); got.Text() != "音" || len(seen) != n {
-		t.Errorf("空白照 Tab 選的、不再問神經：%q，多問了 %d 次", got.Text(), len(seen)-n)
+	if got := key(s, " "); got.Text() != "hello up " || len(seen) != n {
+		t.Errorf("空白照顯示時的決定、不再問神經：%q，多問了 %d 次", got.Text(), len(seen)-n)
+	}
+	s = splitSession(map[string]float64{"up": 0, "音": -10}, nil)
+	if got := mixedType(s, "up").Text(); got != "ㄧㄣ" {
+		t.Errorf("句首神經判成英文也照規則：顯示 %q", got)
 	}
 }
 
@@ -290,11 +286,11 @@ func TestMixedSpaceRetriesUndecided(t *testing.T) {
 		}
 		return out, nil
 	})}
-	if got := mixedType(s, "up").Text(); got != "ㄧㄣ" {
+	if got := mixedType(s, "hello up").Text(); got != "hello ㄧㄣ" {
 		t.Fatalf("超過期限照規則：顯示 %q", got)
 	}
 	fail, s.mixedBusy = false, 0
-	if got := key(s, " ").Text(); got != "up " {
+	if got := key(s, " ").Text(); got != "hello up " {
 		t.Errorf("空白再問神經：%q", got)
 	}
 }
@@ -389,28 +385,20 @@ func TestMixedDigitsDisplayIgnoresNeural(t *testing.T) {
 	}
 }
 
-// 神經判成英文照英文顯示（up）：贏規則的注音夠多時不跳小視窗（補全 upon 也不給：多半是打到一半的注音）、Tab 不動，
-// 差不多時才跳、Tab 換成注音。
-func TestMixedPopupOnlyWhenUnsure(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		scores map[string]float64
-		popup  string
-	}{
-		{"有把握", map[string]float64{"up": 0, "音": -10}, ""},
-		{"沒把握", map[string]float64{"up": 0, "音": -1}, "ㄧㄣ"},
-	} {
-		s := splitSession(tc.scores, nil)
-		if snap := mixedType(s, "up"); snap.Text() != "up" || snap.Suggestion != tc.popup {
-			t.Errorf("%s：顯示 %q、小視窗 %q，要 %q", tc.name, snap.Text(), snap.Suggestion, tc.popup)
+// 英文後面神經判成英文照英文顯示（hello up）：不管贏規則的注音多少，小視窗都是英文補全，不給換成注音。
+func TestMixedNeuralEnglishCompletes(t *testing.T) {
+	for _, scores := range []map[string]float64{{"up": 0, "音": -10}, {"up": 0, "音": -1}} {
+		s := splitSession(scores, nil)
+		if snap := mixedType(s, "hello up"); snap.Text() != "hello up" || snap.Suggestion != "upon" {
+			t.Errorf("%v：顯示 %q、小視窗 %q", scores, snap.Text(), snap.Suggestion)
 		}
-		if got, want := key(s, proto.KeyTab).Text(), cmp.Or(tc.popup, "up"); got != want {
-			t.Errorf("%s：Tab %q，要 %q", tc.name, got, want)
+		if got := key(s, proto.KeyTab).Text(); got != "hello upon" {
+			t.Errorf("%v：Tab %q", scores, got)
 		}
 	}
 }
 
-// 神經判成英文、換不回注音的（hep 規則切成 he嗯）照常補全，有把握也跳（hepatic）；換得回注音的見 TestMixedPopupOnlyWhenUnsure。
+// 神經判成英文、換不回注音的（hep 規則切成 he嗯）照常補全，有把握也跳（hepatic）。
 func TestMixedSureEnglishStillCompletes(t *testing.T) {
 	s := splitSession(map[string]float64{"hep": 0, "he嗯": -10}, nil)
 	s.English = english.New([]english.Word{{Text: "hepatic", Weight: 65}})

@@ -15,7 +15,7 @@ func TestUnreachableKeysStayAsTyped(t *testing.T) {
 	for _, tc := range []struct{ keys, want string }{
 		{"npm ", "npm "},
 		{"cpu ", "cpu "},
-		{"c ", "ㄏ"},
+		{"c ", "c "},
 		{"ji ", "ㄨㄛ"},
 		{"nm\n", "nm"},
 		{"v\n", "ㄒ"},

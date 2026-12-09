@@ -28,46 +28,21 @@ func zhuyinTextSession() *Session {
 	return s
 }
 
-// #190：畫面顯示成注音、自己組不成字的單獨聲母（c ㄏ、x ㄌ）按空白，比照一般注音模式（#109）原樣留下注音，
-// 空白當一聲吃掉：c␣c␣ 是「ㄏㄏ」，以前是「ㄏ ㄏ 」。再按一次空白才是空白。
-func TestMixedLoneInitialSpaceKeepsZhuyin(t *testing.T) {
+// 一聲沒有字的單獨聲母（c ㄏ、x ㄌ）按空白出原按鍵加空白（規格「組字區」：r␣ 是 r␣），跟 2␣ 一樣。
+func TestMixedLoneInitialSpaceKeepsKeys(t *testing.T) {
 	s := zhuyinTextSession()
-	if snap := keys(s, "c", " "); snap.Text() != "ㄏ" {
-		t.Fatalf("c␣ 應為 ㄏ（不多空白）：%q", snap.Text())
+	if snap := keys(s, "c", " ", "c", " "); snap.Text() != "c c " {
+		t.Fatalf("c␣c␣ 應為 c␣c␣：%q", snap.Text())
 	}
-	if snap := keys(s, "c", " "); snap.Text() != "ㄏㄏ" {
-		t.Fatalf("c␣c␣ 應為 ㄏㄏ：%q", snap.Text())
-	}
-	if snap := key(s, proto.KeyEnter); snap.Commit != "ㄏㄏ" {
+	if snap := key(s, proto.KeyEnter); snap.Commit != "c c " {
 		t.Fatalf("提交 %q", snap.Commit)
 	}
 	assertNoZhuyinLearned(t, s, "ㄏ")
 
-	// 接在中文後面、後面再接中文：我ㄏㄏ天。
 	s = zhuyinTextSession()
 	typeSyl(s, "ㄨㄛˇ")
-	keys(s, "c", " ", "c", " ")
-	if snap := keys(s, "w", "u", "0", " "); snap.Text() != "我ㄏㄏ天" {
-		t.Fatalf("我ㄏㄏ天：%q", snap.Text())
-	}
-
-	// 要空白再按一次空白：x␣␣ 是「ㄌ 」。
-	s = zhuyinTextSession()
-	typeSyl(s, "ㄨㄛˇ")
-	if snap := keys(s, "x", " ", " "); snap.Text() != "我ㄌ " {
-		t.Fatalf("x␣␣ 應為 ㄌ＋空白：%q", snap.Text())
-	}
-
-	// 留下的注音按 ↓：第一項是它，接著是原按鍵（含空白，比照 #162 的 20␣），選了變回英文字母與空白；單一注音不列其他聲調（P8）。
-	s = zhuyinTextSession()
-	keys(s, "c", " ")
-	s.Handle(proto.Request{Type: proto.Cursor, To: 0})
-	items := downItems(key(s, proto.KeyDown))
-	if !slices.Equal(items, []string{"ㄏ", "c "}) {
-		t.Fatalf("ㄏ 按 ↓ 應為 ㄏ、c␣：%q", items)
-	}
-	if snap := s.Handle(proto.Request{Type: proto.Select, Index: 1}); snap.Text() != "c " {
-		t.Fatalf("選原按鍵：%q", snap.Text())
+	if snap := keys(s, "x", " ", "w", "u", "0", " "); snap.Text() != "我x 天" {
+		t.Fatalf("我x␣天：%q", snap.Text())
 	}
 
 	// 不變：組得成字的一聲（t␣ 吃）、英文 a 照舊、英文字照舊有空白。
@@ -121,8 +96,8 @@ func TestMixedPhoneticChoiceThenNextSyllable(t *testing.T) {
 		t.Fatalf("1 按 ↓ 應有 ㄅ：%q", downItems(snap))
 	}
 	pickText(t, s, "ㄅ")
-	if snap := keys(s, "c", " "); snap.Text() != "我ㄉㄅㄏ" {
-		t.Fatalf("我ㄉㄅㄏ：%q", snap.Text())
+	if snap := keys(s, "t", " "); snap.Text() != "我ㄉㄅ吃" {
+		t.Fatalf("我ㄉㄅ吃：%q", snap.Text())
 	}
 
 	// 接著的鍵和選好的注音組得成音節時照舊接著組字（ㄉ＋ㄜ＋輕聲＝的）。

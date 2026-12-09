@@ -94,7 +94,7 @@ func (s *Session) neuralMixedTone(act mixedToneAction, raw, key string, tone run
 			best = n
 		}
 	}
-	if best == rule || scored[best]-scored[rule] <= mixedNeuralMargin {
+	if best == rule || scored[best]-scored[rule] <= mixedNeuralMargin || splits[best].literal && !s.neuralLiteralAllowed(raw, key) {
 		best = rule
 	} else if sp := splits[best]; sp.literal {
 		act = mixedToneAction{} // 規則不是音節時規則結果就是照字面（rule 0），換成照字面的只有音節
@@ -108,16 +108,40 @@ func (s *Session) neuralMixedTone(act mixedToneAction, raw, key string, tone run
 		}
 	}
 	// 回頭再比的：照原樣接空白（win115␣ 的 win115，後文 後 讓 win11之 翻過來）、中文音節；整串組成一個音節的
-	// 只有英文字典的詞、英數詞（up␣ 的 音、mp3 的 允）、有數字鍵的（2j04 的 斷，後文讓 2萬 翻過來），純中文（c96 的 還）不比。
+	// 只有英文字典的詞、英數詞（up␣ 的 音、mp3 的 允）、有數字鍵的（2j04 的 斷，後文讓 2萬 翻過來）、符號形狀的鍵開頭的
+	// （/fu4 的 慶，後文 業 讓 /企 翻過來），純中文（c96 的 還）不比。
 	// 贏其他切法 mixedRevisitGap 以上的（cl3 的 好）後文也翻不過來，不比。
 	literal := act.kind == mixedToneLiteral && key == " "
 	chinese := act.kind == mixedToneSyllable && (act.at > 0 || len(act.syls) > 1 || s.mixedEnglishWord(raw) ||
-		english.Alnum(raw+key) == english.AlnumKeysSecond || strings.ContainsFunc(raw, unicode.IsDigit))
+		english.Alnum(raw+key) == english.AlnumKeysSecond || strings.ContainsFunc(raw, unicode.IsDigit) || strings.ContainsRune(symbolShapedKeys, rune(raw[0])))
 	if (literal || chinese) && gap < mixedRevisitGap {
 		return act, &mixedRevisit{raw: raw, key: key, splits: splits, heads: heads, shown: best, gap: gap}, gap, true
 	}
 	return act, nil, gap, true
 }
+
+func (s *Session) neuralLiteralAllowed(raw, key string) bool {
+	if key != " " || !asciiLetters(raw) || len(raw) >= 2 && s.afterEnglish() {
+		return true
+	}
+	_, inOrder := s.inOrderSyllable(raw)
+	return !inOrder
+}
+
+// afterEnglish：全形模式的字面英文存成全形字（ｇｏ），一樣算
+func (s *Session) afterEnglish() bool {
+	at := s.cursor
+	for at > 0 && s.literals[at-1] && (s.syls[at-1] == " " || s.syls[at-1] == "　") {
+		at--
+	}
+	if at == 0 || !s.literals[at-1] {
+		return false
+	}
+	r := []rune(string(s.syls[at-1]))
+	return len(r) == 1 && (r[0] <= unicode.MaxASCII || 'Ａ' <= r[0] && r[0] <= 'ｚ') && unicode.IsLetter(r[0])
+}
+
+const symbolShapedKeys = "/,.;-"
 
 // splitTexts 是送給神經的各切法文字（順序同 splits 的 rows），每個後面接上 follow。照字面接空白的切法（win115␣）
 // 有後文時把空白接回去，同回頭比（revisitBetter）。
@@ -207,6 +231,7 @@ type mixedRevisit struct {
 	gap      float64 // 決定時贏第二名多少；超過 mixedRevisitSlots 個時放掉 gap 最大的（keepRevisit）
 	seen     int     // 之後比過幾次
 	checked  int     // 上次比（或記下）時組字區的音節數
+	pending  string  // 上次比時的 pendingFollow
 }
 
 func (v *mixedRevisit) end() int { return v.start + len(v.syls) }
@@ -218,11 +243,12 @@ func (v *mixedRevisit) end() int { return v.start + len(v.syls) }
 // 或還有待定按鍵、打到一半的注音時留到下一鍵。
 func (s *Session) revisitMixed() {
 	s.dropRevisits()
-	if s.mixedAsked || !s.mixedNeuralReady() || s.mixed.raw != "" || !s.comp.Empty() {
+	follow := s.pendingFollow()
+	if s.mixedAsked || !s.mixedNeuralReady() || s.mixed.raw != follow || !s.comp.Empty() {
 		return
 	}
 	for i, v := range s.mixedRevisits {
-		if !s.grownSince(v.checked) {
+		if !s.grownSince(v.checked) && (follow == "" || follow == v.pending) {
 			continue
 		}
 		left := mixedNeuralDeadline - s.mixedSpent - mixedRevisitReserve
@@ -243,6 +269,14 @@ func (s *Session) revisitMixed() {
 	}
 }
 
+func (s *Session) pendingFollow() string {
+	raw := s.mixed.raw
+	if len(raw) < 2 || s.mixed.choice != 0 || s.mixed.accepted != "" || !asciiLetters(raw) || !s.mixedEnglishWord(raw) || s.mixedText() != raw {
+		return ""
+	}
+	return raw
+}
+
 // grownSince：組字區比上次比的時候（checked 格）多了有讀音的字。多出來的全是標點、空白時不算，等下一個字再一起比、不算一次
 // （我要2j04，不是3萬 打到 3萬 才把 斷 改成 2萬：只是晚一個字比，不會少比）；P8 起標點那鍵已經整句重排，不再疊上回頭比。
 func (s *Session) grownSince(checked int) bool {
@@ -258,8 +292,11 @@ func (s *Session) grownSince(checked int) bool {
 // 後文（followVariants），各取最高分再比：換回數字時後面的字跟著重選（之碎 換回 5 時後文是 歲）
 func (s *Session) revisitBetter(v *mixedRevisit, left time.Duration) (mixedSplit, bool) {
 	started := time.Now()
-	v.seen, v.checked = v.seen+1, len(s.syls)
+	v.seen, v.checked, v.pending = v.seen+1, len(s.syls), s.pendingFollow()
 	follows := s.followVariants(v.end())
+	for i := range follows {
+		follows[i] += v.pending
+	}
 	var texts []string
 	var owners []int
 	add := func(owner int, head string) {
@@ -454,7 +491,7 @@ func (s *Session) spaceSure() bool {
 func (s *Session) spaceShown() (int, zhuyin.Syllable, bool) {
 	raw := s.mixed.raw
 	letters := strings.ContainsFunc(raw, unicode.IsLetter)
-	if s.digitsPending() || s.vocabEnglish(raw) || s.zhuyinKeyHabit(raw) || !letters && !strings.ContainsFunc(raw, unicode.IsDigit) && !s.punctKeyWord(raw) {
+	if s.digitsPending() || s.literalWord(raw) || s.zhuyinKeyHabit(raw) || !letters && !strings.ContainsFunc(raw, unicode.IsDigit) && !s.punctKeyWord(raw) {
 		return 0, "", false
 	}
 	_, act, _ := s.mixedSpaceAction()
@@ -474,7 +511,7 @@ func (s *Session) spaceShown() (int, zhuyin.Syllable, bool) {
 func (s *Session) spaceNeuralLiteral() bool {
 	raw := s.mixed.raw
 	if !strings.ContainsFunc(raw, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) || s.digitsPending() ||
-		s.vocabEnglish(raw) || s.zhuyinKeyHabit(raw) {
+		s.literalWord(raw) || s.zhuyinKeyHabit(raw) {
 		return false
 	}
 	rule, act, _ := s.mixedSpaceAction()

@@ -72,7 +72,6 @@ func (s *Session) refreshSelection(shown []decode.Seg, auto []AutoChange, select
 			s.autoLog = append(s.autoLog, c)
 		}
 	}
-	s.hint = nil
 	s.shownPath, s.shownSyls = slices.Clone(s.path), slices.Clone(s.syls)
 	s.displayed = map[int]string{}
 	for _, g := range s.path {

@@ -181,10 +181,6 @@ type Session struct {
 	noCaches           bool                   // 測試用：不用 rerankMemo 與 sugPrev，與開著時比對結果（rerank_caches_test.go）
 	sugPrev            *suggest.Suggestion    // 補全建議與其輸入摘要；refresh 每鍵跑好幾次，同輸入不重算
 	sugPrevKey         string
-	phonetic           *phoneticHint
-	phoneticCache      phoneticHintCache
-	phoneticUndo       *phoneticUndo
-	hint               *neuralHint       // 最後一段的次佳候選提示；Tab 接受
 	shownPath          []decode.Seg      // 上次顯示的路徑（含神經改選）；下一鍵重新評分時延伸成候選
 	shownSyls          []zhuyin.Syllable // 產生 shownPath 的讀音
 	pendingContextID   uint64
@@ -269,9 +265,6 @@ func (s *Session) Handle(r proto.Request) proto.Snapshot {
 	stash := s.toggleStash
 	if r.Type != proto.Context && r.Type != proto.Display {
 		s.toggleStash = nil
-	}
-	if r.Type != proto.Context && r.Type != proto.Display && r.Type != proto.Backspace && !(r.Type == proto.Key && (r.Key == proto.KeyBackspace || r.Key == proto.KeyEscape)) {
-		s.phoneticUndo = nil
 	}
 	if r.Type != proto.Backspace && !(r.Type == proto.Key && r.Key == proto.KeyBackspace) {
 		s.paletteUndo = nil
@@ -667,9 +660,6 @@ func (s *Session) key(k string) (handled bool, commit string) {
 		}
 		return true, s.commit()
 	case proto.KeyEscape:
-		if s.undoPhonetic() {
-			return true, ""
-		}
 		if s.mixed.accepted != "" {
 			s.mixed.accepted = ""
 			return true, ""
@@ -698,11 +688,8 @@ func (s *Session) key(k string) (handled bool, commit string) {
 		if s.english {
 			return s.composing(), ""
 		}
-		if s.phonetic != nil || s.sug != nil {
+		if s.sug != nil {
 			return s.accept() || s.composing(), ""
-		}
-		if s.hint != nil && s.cursor == len(s.syls) && s.comp.Empty() && s.cand == nil {
-			return s.acceptHint() || s.composing(), ""
 		}
 		return s.composing(), "" // 沒有小視窗：組字中吃掉，沒有組字才交還應用程式
 	case proto.KeyUp, proto.KeyPageUp, proto.KeyPageDown, proto.KeyBackTab:
@@ -934,9 +921,6 @@ func (s *Session) insert(syl zhuyin.Syllable) {
 }
 
 func (s *Session) backspace() bool {
-	if s.undoPhonetic() {
-		return true
-	}
 	if span := s.paletteUndo; span != nil {
 		s.paletteUndo = nil
 		if s.cursor == span.end {
@@ -952,9 +936,14 @@ func (s *Session) backspace() bool {
 		if s.mixed.accepted != "" {
 			s.trimAccepted()
 		} else if asTyped || !s.eraseRepaired() {
+			shownKeys := s.mixed.choice != 2 && s.mixedText() == s.mixed.raw
 			at := s.mixedEraseAt(asTyped)
 			s.mixed.raw = s.mixed.raw[:at] + s.mixed.raw[at+1:]
 			s.mixed.assistedPrefix = min(s.mixed.assistedPrefix, at)
+			s.mixed.literal = min(s.mixed.literal, at)
+			if shownKeys {
+				s.mixed.literal = len(s.mixed.raw)
+			}
 			s.mixed.edited = s.mixed.choice == 1
 		}
 		if s.mixed.raw == "" {
@@ -1150,7 +1139,6 @@ func (s *Session) refresh() {
 			s.sug = nil // up␣ 的 因 不補成 因為：那個字之後可能換回 up
 		}
 	}
-	s.refreshPhoneticHint()
 }
 
 // sugKey 是補全搜尋的輸入摘要。pathSig 在神經模式不含個人版本（#101），所以 Gen 與 Store.Time 另列。
@@ -1690,9 +1678,6 @@ func (s *Session) accept() bool {
 	if s.mixed.raw != "" {
 		return s.acceptMixed()
 	}
-	if s.phonetic != nil {
-		return s.acceptPhonetic()
-	}
 	if s.sug == nil {
 		return false
 	}
@@ -1793,8 +1778,6 @@ func (s *Session) reset() {
 	s.paletteUndo = nil
 	s.styleGrid = false
 	s.mark = nil
-	s.phonetic, s.phoneticUndo = nil, nil
-	s.phoneticCache = phoneticHintCache{}
 	s.paletteCommit = false
 	s.clearMixed()
 	s.mixedKeys = nil
@@ -1808,7 +1791,6 @@ func (s *Session) reset() {
 	s.rerankCache = nil
 	s.rerankMemo = nil
 	s.sugPrev, s.sugPrevKey = nil, ""
-	s.hint = nil
 	s.shownPath, s.shownSyls = nil, nil
 	s.private = false
 	s.localBlocked = false
@@ -1888,12 +1870,8 @@ func (s *Session) snapshot() proto.Snapshot {
 	// 小視窗的 Tab 提示是按了之後組字區結尾變成的樣子（另 → 另外、png → ㄕㄣ），SuggestionEdit 是被換掉的範圍。
 	// 前方可能含多字元原樣注音，不能直接把音節位置當顯示字元位置，一律從結尾往回算。
 	tail := func(n int, text string) { snap.SetSuggestion(len(runes)-n, n, text) }
-	if h := s.phonetic; h != nil {
-		tail(len([]rune(h.replace)), h.entry.Surface)
-	} else if g := s.sug; g != nil {
+	if g := s.sug; g != nil {
 		tail(len([]rune(g.Word))-len([]rune(g.Rest)), g.Word)
-	} else if h := s.hint; h != nil && s.mixed.raw == "" && s.cursor == len(s.syls) && s.comp.Empty() && s.cand == nil {
-		tail(len([]rune(h.replace)), h.text) // 神經次佳候選，按 Tab 才接受
 	}
 	if s.cand != nil {
 		cl := &proto.CandidateList{Page: s.candidatePage(), Pages: s.pages(), Start: s.cand.start, Length: s.cand.length, Highlight: s.cand.cursor % s.pageSize(), Columns: s.candidateColumns(), Kind: s.cand.kind, PageSize: s.pageSize()}

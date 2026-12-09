@@ -96,7 +96,7 @@ func runRerankSeed(t *testing.T, seed int, w io.Writer, check func(*Session), ca
 	sc := &fuzzScorer{}
 	s.Rerank = rerank.Options{
 		Weight: 2, ContextRunes: rerank.MaxContextRunes,
-		HintGap: 100, TextWeight: 2, TextMargin: 1, AllowPartial: true,
+		TextWeight: 2, TextMargin: 1, AllowPartial: true,
 		Scorer: sc,
 	}
 	s.Handle(proto.Request{Type: proto.Context, ContextEnabled: true})

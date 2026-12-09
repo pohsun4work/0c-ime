@@ -225,6 +225,7 @@ func (s *Session) eraseRepaired() bool {
 	}
 	s.mixed.raw, s.mixed.choice, s.mixed.edited = string(keys), 0, s.mixed.chosen // Tab、↓ 選過的退格改過：不跳小視窗
 	s.mixed.assistedPrefix = min(s.mixed.assistedPrefix, at)
+	s.mixed.literal = min(s.mixed.literal, at)
 	return true
 }
 

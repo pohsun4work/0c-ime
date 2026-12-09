@@ -65,11 +65,10 @@ func TestNeuralKeepsUserChoiceWhenCandidateLengthDiffersFromReading(t *testing.T
 	if got := vetoedTexts(rows, vetoed); strings.Join(got, ",") != "甚麼時候,甚麼時候" {
 		t.Fatalf("排除 %q，want 兩列「甚麼時候」", got)
 	}
-	// 評分器偏好「甚」：排除後不能換上，也不能當成提示。
+	// 評分器偏好「甚」：排除後不能換上。
 	scores := []float64{0, 13, 13, 0}
-	d := decide(rows, scores, 2, 0, vetoed)
-	if d.winner != 0 && d.winner != 3 || d.second == 1 || d.second == 2 {
-		t.Fatalf("決策 %+v 換上或提示了推翻使用者選擇的候選", d)
+	if d := decide(rows, scores, 2, 0, vetoed); d != 0 && d != 3 {
+		t.Fatalf("決策 %d 換上了推翻使用者選擇的候選", d)
 	}
 }
 

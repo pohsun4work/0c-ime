@@ -273,16 +273,16 @@ func TestZhuyinHabitPickOverChineseChar(t *testing.T) {
 	}
 }
 
-// 預設就是注音的（c␣ ㄏ）沒有選擇，不記；組字取消不記；改成別的聲調不記。
+// 沒有選注音的（c␣ 是 c␣）不記；組字取消不記；改成別的聲調不記。
 func TestZhuyinHabitOnlyFinalChoiceCounts(t *testing.T) {
 	m := zhuyinHabitModel()
 	s := zhuyinHabitSession(m)
-	if snap := typeRaw(s, "ji3c "); snap.Text() != "我ㄏ" {
+	if snap := typeRaw(s, "ji3c "); snap.Text() != "我c " {
 		t.Fatalf("我c␣：%q", snap.Text())
 	}
 	key(s, proto.KeyEnter)
 	if len(m.Store.ZhuyinKeys) != 0 {
-		t.Fatalf("c␣ 預設就是注音：%v", m.Store.ZhuyinKeys)
+		t.Fatalf("c␣ 沒有選注音：%v", m.Store.ZhuyinKeys)
 	}
 
 	s = zhuyinHabitSession(m)

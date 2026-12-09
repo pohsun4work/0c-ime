@@ -99,7 +99,7 @@ func TestZhuyinHabitSyllableBackToChar(t *testing.T) {
 	}
 }
 
-// 從原樣音節的清單換了有字的聲調（ㄓ → ㄓˋ）也一樣列字；自己沒有字、也不是音節的原樣注音（c␣ 的 ㄏ）只換得回原按鍵（P8）。
+// 從原樣音節的清單換了有字的聲調（ㄓ → ㄓˋ）也一樣列字；自己沒有字、也不是音節的原樣注音（c ↓ 選 ㄏ 再空白）只換得回原按鍵（P8）。
 func TestSyllableLiteralCharsOnlyWhenReadable(t *testing.T) {
 	m := zhuyinCharsModel()
 	learnBackPick(t, m, "ji35 ", 1, "ㄓ")
@@ -118,7 +118,12 @@ func TestSyllableLiteralCharsOnlyWhenReadable(t *testing.T) {
 	}
 
 	s = zhuyinHabitSession(m)
-	typeRaw(s, "ji3c ")
+	typeRaw(s, "ji3c")
+	key(s, proto.KeyDown)
+	pickText(t, s, "ㄏ")
+	if snap := key(s, " "); snap.Text() != "我ㄏ" {
+		t.Fatalf("c ↓ 選 ㄏ 再空白：%q", snap.Text())
+	}
 	s.Handle(proto.Request{Type: proto.Cursor, To: 1})
 	if items := downItems(key(s, proto.KeyDown)); !slices.Equal(items, []string{"ㄏ", "c "}) {
 		t.Fatalf("ㄏ 的 ↓：%q", items)

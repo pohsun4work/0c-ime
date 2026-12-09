@@ -202,18 +202,12 @@ func TestEnglishInsertionDoesNotReselectSplitWord(t *testing.T) {
 	}
 }
 
-func TestMultiplePendingLiteralsRemainIndependent(t *testing.T) {
+// 畫面上是英數的退格留下照字面，不變回注音（規格「組字區」）：jiAvB 退格三次再打 3 是 ji3，不是 我。
+func TestBackspacedKeysStayLiteral(t *testing.T) {
 	s := newSession()
-	key(s, "j")
-	key(s, "i")
-	key(s, "A")
-	key(s, "v")
-	key(s, "B")
-	key(s, proto.KeyBackspace) // 還原 ㄒ
-	key(s, proto.KeyBackspace) // 刪 ㄒ
-	key(s, proto.KeyBackspace) // 刪 A、還原 ㄨㄛ
-	if snap := key(s, "3"); snap.Text() != "我" {
-		t.Fatalf("多段混合輸入逐段退格後仍能接續原注音：%+v", snap)
+	keys(s, "j", "i", "A", "v", "B", proto.KeyBackspace, proto.KeyBackspace, proto.KeyBackspace)
+	if snap := key(s, "3"); snap.Text() != "ji3" {
+		t.Fatalf("退格留下的 ji 再打 3：%q", snap.Text())
 	}
 }
 

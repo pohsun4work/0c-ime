@@ -83,6 +83,7 @@ func (s *Session) englishKey(k string) (handled bool, commit string, active bool
 			} else {
 				s.mixed.raw = s.mixed.raw[:len(s.mixed.raw)-1]
 				s.mixed.assistedPrefix = min(s.mixed.assistedPrefix, len(s.mixed.raw))
+				s.mixed.literal = min(s.mixed.literal, len(s.mixed.raw))
 			}
 			s.cand = nil
 			s.englishDismissed = false
@@ -186,6 +187,7 @@ func (s *Session) englishCompositionKey(k string) (handled bool, commit string, 
 		} else {
 			s.mixed.raw = s.mixed.raw[:len(s.mixed.raw)-1]
 			s.mixed.assistedPrefix = min(s.mixed.assistedPrefix, len(s.mixed.raw))
+			s.mixed.literal = min(s.mixed.literal, len(s.mixed.raw))
 		}
 		s.cand = nil
 		s.englishDismissed = false

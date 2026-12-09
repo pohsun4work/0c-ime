@@ -148,7 +148,7 @@ func TestMixedFirstToneEnglishCollisions(t *testing.T) {
 				return s
 			}
 			s := fresh()
-			if snap := mixedType(s, tc.raw); snap.Text() != tc.reading || snap.Suggestion != tc.raw { // Tab 換成原按鍵
+			if snap := mixedType(s, tc.raw); snap.Text() != tc.reading || snap.Suggestion != "" { // 一聲有字的英文詞不跳小視窗
 				t.Fatalf("pending reading: %+v", snap)
 			}
 			key(s, proto.KeyBackspace)
