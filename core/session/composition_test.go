@@ -17,7 +17,7 @@ func compositionSession() *Session {
 	for _, e := range []struct{ w, r string }{
 		{"我", "ㄨㄛˇ"}, {"交", "ㄐㄧㄠ"}, {"女", "ㄋㄩˇ"}, {"均", "ㄐㄩㄣ"}, {"你", "ㄋㄧˇ"}, {"誰", "ㄕㄟˊ"},
 		{"內", "ㄋㄟˋ"}, {"梅", "ㄇㄟˊ"}, {"名", "ㄇㄧㄥˊ"}, {"應", "ㄧㄥ"}, {"喔", "ㄛ"}, {"音", "ㄧㄣ"}, {"印", "ㄧㄣˋ"},
-		{"單", "ㄉㄢ"}, {"但", "ㄉㄢˋ"}, {"膽", "ㄉㄢˇ"}, {"很", "ㄏㄣˇ"}, {"深", "ㄕㄣ"}, {"思", "ㄙ"}, {"蘇", "ㄙㄨ"},
+		{"單", "ㄉㄢ"}, {"但", "ㄉㄢˋ"}, {"想", "ㄒㄧㄤˇ"}, {"膽", "ㄉㄢˇ"}, {"很", "ㄏㄣˇ"}, {"深", "ㄕㄣ"}, {"思", "ㄙ"}, {"蘇", "ㄙㄨ"},
 	} {
 		lex.Add(lexicon.Entry{Surface: e.w, Reading: zhuyin.ParseReading(e.r), PRW: 1})
 		sys.SetUni(e.w, 1e-3)
@@ -98,7 +98,7 @@ func TestCompositionAfterEnglish(t *testing.T) {
 	}
 }
 
-// 退格留下的英數照字面，不變成注音或中文；接著打的鍵跟前面一起照一般打字判斷。畫面是注音的照常。
+// 退格前是英文詞、縮寫或數字的，退格留下的照字面；組不成音節的亂碼（vuj）、畫面是注音的照一般打字判斷。
 func TestCompositionBackspaceKeepsKeys(t *testing.T) {
 	for _, tc := range []struct{ keys, more, want string }{
 		{"202", "", "20"},
@@ -106,6 +106,7 @@ func TestCompositionBackspaceKeepsKeys(t *testing.T) {
 		{"cpu", "3", "cp3"},
 		{"cpi", "u", "cpu"},
 		{"ji3npm", "", "我np"},
+		{"ji3vuj", ";3", "我想"},
 		{"20", "03", "膽"},
 		{"gjn", "", "ㄙ"},
 	} {

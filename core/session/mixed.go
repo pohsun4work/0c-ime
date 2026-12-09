@@ -2096,6 +2096,10 @@ func (s *Session) literalWord(raw string) bool {
 	return english.Abbreviation(raw) || s.vocabEnglish(raw)
 }
 
+func (s *Session) keptKeys(raw string) bool {
+	return s.literalWord(raw) || s.mixedEnglishWord(raw) || strings.Trim(raw, "0123456789") == ""
+}
+
 // vocabEnglish：raw 恰好是使用者加的英文詞（#146）。Preview02 為零值時不看自訂詞彙。
 func (s *Session) vocabEnglish(raw string) bool {
 	return s.Preview02 && s.model.VocabEnglish(raw)

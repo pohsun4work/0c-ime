@@ -936,7 +936,7 @@ func (s *Session) backspace() bool {
 		if s.mixed.accepted != "" {
 			s.trimAccepted()
 		} else if asTyped || !s.eraseRepaired() {
-			shownKeys := s.mixed.choice != 2 && s.mixedText() == s.mixed.raw
+			shownKeys := s.mixed.choice != 2 && s.mixedText() == s.mixed.raw && s.keptKeys(s.mixed.raw)
 			at := s.mixedEraseAt(asTyped)
 			s.mixed.raw = s.mixed.raw[:at] + s.mixed.raw[at+1:]
 			s.mixed.assistedPrefix = min(s.mixed.assistedPrefix, at)

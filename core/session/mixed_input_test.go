@@ -202,11 +202,11 @@ func TestEnglishInsertionDoesNotReselectSplitWord(t *testing.T) {
 	}
 }
 
-// 畫面上是英數的退格留下照字面，不變回注音（規格「組字區」）：jiAvB 退格三次再打 3 是 ji3，不是 我。
-func TestBackspacedKeysStayLiteral(t *testing.T) {
+// 退格前不是英文詞、縮寫或數字的英數（jiAvB），退格後照一般打字判斷：退格三次再打 3 是 我。
+func TestBackspacedGibberishRetypes(t *testing.T) {
 	s := newSession()
 	keys(s, "j", "i", "A", "v", "B", proto.KeyBackspace, proto.KeyBackspace, proto.KeyBackspace)
-	if snap := key(s, "3"); snap.Text() != "ji3" {
+	if snap := key(s, "3"); snap.Text() != "我" {
 		t.Fatalf("退格留下的 ji 再打 3：%q", snap.Text())
 	}
 }
