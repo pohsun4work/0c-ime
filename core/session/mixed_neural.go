@@ -495,7 +495,7 @@ func (s *Session) mixedNeuralReady() bool {
 // 只有標點的（.␣）、留注音的、只有數字鍵接空白或照數字的（10␣ 是 班、2104，規格「數字」）照規則；
 // 英文字典的詞、alnum.tsv 照字面的英數詞，規則照字面的也照規則（sum3 不是 su與、win10␣ 不是 win班）。
 func (s *Session) mixedNeuralWanted(act mixedToneAction, raw, key string) bool {
-	if act.kind == mixedToneKeep || digitKeys(raw) && (key == " " || digitsRun(raw) || s.afterLiteralNumber()) {
+	if act.kind == mixedToneKeep || act.fixed || digitKeys(raw) && (key == " " || digitsRun(raw) || s.afterLiteralNumber()) {
 		return false // 只有數字鍵的空白照畫面、4 個以上和接在字面數字後面的照數字（digitsSpace、digitsRun、digitToneNumber）
 	}
 	if act.kind == mixedToneLiteral && (s.mixedEnglishWord(raw) || english.Alnum(raw) == english.AlnumLiteral || s.literalToken(raw+key)) {

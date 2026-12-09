@@ -21,6 +21,39 @@ func keysAdjacent(a, b rune) bool {
 	return ar >= 0 && br >= 0 && max(ar, br)-min(ar, br) <= 1 && max(ac, bc)-min(ac, bc) <= 1
 }
 
+var keysBelowDigit = map[byte]string{'1': "q", '2': "qw", '5': "rt"}
+
+var digitWordReadings = map[zhuyin.Syllable]bool{
+	"ㄆㄧㄢˋ": true, "ㄆㄧㄢ": true, "ㄆㄢˊ": true, "ㄆㄧㄥˊ": true, "ㄆㄧ": true, "ㄆㄧㄠˋ": true, "ㄆㄞˊ": true, "ㄆㄣˊ": true,
+	"ㄊㄠˋ": true, "ㄊㄧㄠˊ": true, "ㄊㄞˊ": true, "ㄊㄧㄢ": true, "ㄊㄤˊ": true, "ㄊㄤˋ": true, "ㄊㄡˊ": true, "ㄊㄧˊ": true, "ㄊㄧㄥ": true,
+	"ㄐㄧㄢˋ": true, "ㄐㄧㄢ": true, "ㄐㄧㄚ": true, "ㄐㄧㄣ": true, "ㄐㄩˋ": true, "ㄐㄧㄝˋ": true, "ㄐㄧㄝˊ": true, "ㄐㄧㄠˇ": true,
+	"ㄔㄤˇ": true, "ㄔㄨㄢˋ": true, "ㄔㄥˊ": true, "ㄔˇ": true, "ㄔㄨˋ": true,
+}
+
+func (s *Session) digitSlip(raw, key string, tone rune) (int, zhuyin.Syllable, bool) {
+	for i := len(raw) - 2; i >= 0; i-- {
+		if !strings.ContainsRune(keysBelowDigit[raw[i]], rune(raw[i+1])) {
+			continue
+		}
+		if i > 0 && (!unicode.IsLetter(rune(raw[i-1])) || !s.mixedEnglishWord(raw[:i])) {
+			return 0, "", false
+		}
+		body := raw[i+1:]
+		if !s.keysInSyllableOrder(body) || key == " " && len(body) < 2 {
+			return 0, "", false
+		}
+		done, ok := s.mixedReading(body, tone)
+		if !ok || tone == '˙' && done.ToneOf() != 5 {
+			return 0, "", false
+		}
+		if digitWordReadings[done] {
+			return i + 1, done, true
+		}
+		return i, done, true
+	}
+	return 0, "", false
+}
+
 func keyPosition(k rune) (row, col int) {
 	for r, keys := range keyRows {
 		if c := strings.IndexRune(keys, k); c >= 0 {
