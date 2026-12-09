@@ -36,6 +36,8 @@ func splitSession(scores map[string]float64, seen *[]rerank.TextsRequest) *Sessi
 	sys.SetUni("因", 1e-4)
 	lex.Add(lexicon.Entry{Surface: "段", Reading: zhuyin.ParseReading("ㄉㄨㄢˋ"), PRW: 1}) // 斷 的同音字、比較少用
 	sys.SetUni("段", 1e-4)
+	lex.Add(lexicon.Entry{Surface: "芬", Reading: zhuyin.ParseReading("ㄈㄣ"), PRW: 1}) // 分 的同音字、比較少用
+	sys.SetUni("芬", 1e-4)
 	s := New(personal.NewModel(lex, sys))
 	var words []english.Word
 	for _, w := range []string{"hello", "go", "zip", "up", "upon", "the", "thew", "a", "as"} {
@@ -198,6 +200,26 @@ func TestMixedNeuralBusyBackoff(t *testing.T) {
 	}
 }
 
+// 回頭比超過期限只放棄那一次，後面的鍵照樣問神經（決定的評分超時才停 mixedBusyKeys 鍵）
+func TestMixedNeuralRevisitDeadlineKeepsAsking(t *testing.T) {
+	s := splitSession(nil, nil)
+	s.Rerank = rerank.Options{Weight: 2, ContextRunes: rerank.MaxContextRunes, Texts: textsFunc(func(r rerank.TextsRequest) ([]float64, error) {
+		if slices.Contains(r.Texts, "允我") {
+			return nil, rerank.ErrDeadline
+		}
+		out := make([]float64, len(r.Texts))
+		for i, t := range r.Texts {
+			if out[i] = -5; t == "允" {
+				out[i] = 0
+			}
+		}
+		return out, nil
+	})}
+	if mixedType(s, "mp3ji3"); s.mixedBusy != 0 {
+		t.Errorf("回頭比超時不停後面的鍵：mixedBusy %d", s.mixedBusy)
+	}
+}
+
 // 回頭比最多 mixedRevisitWindow 次，換過就固定。
 func TestMixedNeuralRevisitWindow(t *testing.T) {
 	var seen []rerank.TextsRequest
@@ -286,6 +308,11 @@ func TestMixedNeuralDigits(t *testing.T) {
 	}{
 		{"沒有評分器照規則", "10 ", nil, "班"},
 		{"只有數字鍵的空白照畫面", "10 ", map[string]float64{"10": 0, "班": -10}, "班"},
+		// 空白照畫面出的字，後面打的字讓 10 比較好時換回數字加空白（規格「數字」：後面有字就整段一起看）
+		{"數字空白後文換回數字", "10 ji3", map[string]float64{"10 我": 0, "班我": -10}, "10 我"},
+		{"數字空白後文照中文", "10 ji3", map[string]float64{"班我": 0, "10 我": -10}, "班我"},
+		// 換回數字時後面的字不看前面重新選字再比：班分 對 10 分 輸，對 10 芬 贏；換完官方重排出 分
+		{"數字空白後文重新選字", "10 zp ", map[string]float64{"班分": 0, "10 分": -5, "10 芬": 1}, "10 分"},
 		// 純數字緊接在中文後面、規則出中文的照規則（上 10␣ 是 上班）；後面有注音字母的照樣比（可是要 2j04 的 2萬），
 		// 規則照字面的也照樣比（205; 對 20張）。
 		{"中文後面的數字照規則", "ji310 ", map[string]float64{"10": 0, "班": -10}, "我班"},

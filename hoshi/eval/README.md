@@ -30,7 +30,7 @@ build\hoshi-eval\hoshi-eval.exe run -server build\hoshi-eval\0c-server.exe -data
 build\hoshi-eval\hoshi-eval.exe report -new build\hoshi-eval\fork.json -base build\hoshi-eval\official.json -out build\hoshi-eval\fork.md
 ```
 
-全部語料約 2,200 句，每句預設跑 3 次，一次執行約 7 分鐘；只看輸出、不比延遲時可以 `-repeat 1`（約 2 分鐘）。
+全部語料約 2,300 句，每句預設跑 3 次，一次執行約 7 分鐘；只看輸出、不比延遲時可以 `-repeat 1`（約 2 分鐘）。
 
 - 每個設定開一個暫存的引擎：空白的個人資料、自己的管道，不碰使用者的引擎。一律關掉學習（`personal_learning=false`）；不用 `private`，因為它會連神經選字一起關掉。
 - 每一句開新的 session，照 Windows 外殼（`platforms/windows/tsf`）的規則送鍵：
@@ -45,8 +45,9 @@ build\hoshi-eval\hoshi-eval.exe report -new build\hoshi-eval\fork.json -base bui
 
 | 檔案 | 句數 | 內容 | 怎麼算對 |
 |---|---:|---|---|
-| `spec.tsv` | 151 | 規格裡寫得成按鍵的例子，備註寫官方的行為與對應的 Phase | 跟 want 一樣 |
+| `spec.tsv` | 154 | 規格裡寫得成按鍵的例子，備註寫官方的行為與對應的 Phase | 跟 want 一樣 |
 | `spec-fullwidth.tsv` | 2 | 全形時混打（設定 `fullwidth`） | 跟 want 一樣 |
+| `digit-space.tsv` | 112 | 上排數字鍵接空白：要數字的與要中文的，各跑沒前文與有前文 | 跟 want 一樣 |
 | `zh-habit1.tsv` | 200 | 純中文，全形標點（習慣一） | **跟前一版逐字一樣**（`# match: baseline`）；P8 起 Ctrl＋標點也照神經選字，跟官方不同（官方按 Ctrl＋標點會退回統計選字） |
 | `zh-habit2.tsv` | 200 | 純中文，不打標點、用空白斷句（習慣二） | **跟官方逐字一樣** |
 | `mixed-habit1.tsv` | 150 | 自寫的混打句，盤古之白＋全形標點 | 跟 want 一樣 |

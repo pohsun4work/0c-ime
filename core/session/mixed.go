@@ -279,6 +279,7 @@ func joinedSymbolAtEnd(text string) bool {
 // insertMixedPrefix 照字面插入待定按鍵定案的文字；結尾是併進英文的符號時那個符號單獨插入（insertPunctKey），
 // ↓ 第二項是全形：hello< 定案後在 < 上按 ↓ 換得到「，」。
 func (s *Session) insertMixedPrefix(text string, assisted, explicit bool) {
+	s.releaseDigitHeld(text)
 	if !joinedSymbolAtEnd(text) {
 		s.insertMixedLiteral(text, assisted, explicit)
 		return
@@ -760,6 +761,9 @@ func (s *Session) finishMixedTone(key string) bool {
 	if key == " " && s.mixed.choice == 0 {
 		_, act, visit = s.mixedSpaceAction() // 組字區照著顯示的那個決定
 		gap = s.spaceMemo.gap
+		if visit == nil && s.digitsPending() {
+			visit = s.digitSpaceRevisit(act)
+		}
 	} else {
 		act, visit, gap, _ = s.neuralMixedTone(s.decideMixedTone(raw, key, sym), raw, key, sym)
 	}
@@ -913,6 +917,7 @@ func (s *Session) applyMixedTone(act mixedToneAction, key string, sym rune) bool
 
 // insertMixedRun 插入同一串按鍵切成的前段（照字面；plain 時結尾的符號不單獨插入）與音節，open（沒選過）時前段記成待定按鍵（keepRunPrefix）。
 func (s *Session) insertMixedRun(prefix string, plain bool, syls []zhuyin.Syllable, keys string, open bool) {
+	s.releaseDigitHeld(prefix)
 	start := s.cursor
 	if plain {
 		s.insertMixedLiteral(prefix, false, false)
