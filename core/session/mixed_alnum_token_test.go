@@ -107,27 +107,19 @@ func TestMixedAlnumTokenKeepsChinese(t *testing.T) {
 	}
 }
 
-// #249：mp3、mp4 先出中文，字上按 ↓ 第二項就是原按鍵，選了變回英數。
-func TestMixedKnownTokenKeysSecond(t *testing.T) {
+// #249：mp3、mp4 先出中文，字上按 ↓ 最後一項是原按鍵，選了變回英數。
+func TestMixedKnownTokenKeysLast(t *testing.T) {
 	for _, tc := range []struct{ keys, shown string }{{"mp3", "允"}, {"mp4", "運"}} {
 		s := alnumTokenSession()
 		mixedType(s, tc.keys)
-		snap := key(s, proto.KeyDown)
-		got := downItems(snap)
-		if len(got) < 2 || got[0] != tc.shown || got[1] != tc.keys {
+		key(s, proto.KeyDown)
+		if got := texts(allItems(s)); len(got) < 2 || got[0] != tc.shown || got[len(got)-1] != tc.keys {
 			t.Fatalf("%q 的 ↓：%q", tc.keys, got)
 		}
-		s.Handle(proto.Request{Type: proto.Select, Index: snap.Candidates.Items[1].ID})
+		pickText(t, s, tc.keys)
 		if commit := key(s, proto.KeyEnter).Commit; commit != tc.keys {
 			t.Errorf("%q 選原按鍵後提交 %q", tc.keys, commit)
 		}
-	}
-	// 一般的字不受影響：原按鍵照舊排在同音字後面。
-	s := alnumTokenSession()
-	mixedType(s, "sp4")
-	got := downItems(key(s, proto.KeyDown))
-	if len(got) < 2 || got[1] == "sp4" {
-		t.Errorf("sp4 的 ↓ 不該把原按鍵排第二：%q", got)
 	}
 }
 
@@ -190,7 +182,7 @@ func TestMixedTokenPickedBackIsLearned(t *testing.T) {
 		if got := downItems(snap); len(got) > 1 && got[0] != "允" {
 			t.Fatalf("第 %d 天還沒學會前應先出中文：%q", day, got)
 		}
-		s.Handle(proto.Request{Type: proto.Select, Index: snap.Candidates.Items[1].ID})
+		pickText(t, s, "mp3")
 		if got := key(s, proto.KeyEnter).Commit; got != "mp3" {
 			t.Fatalf("第 %d 天提交 %q", day, got)
 		}

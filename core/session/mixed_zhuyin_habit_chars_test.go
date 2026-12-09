@@ -61,9 +61,11 @@ func TestZhuyinHabitSyllableBackToChar(t *testing.T) {
 	plain := zhuyinHabitSession(zhuyinCharsModel())
 	typeRaw(plain, "ji35 fu06")
 	plain.Handle(proto.Request{Type: proto.Cursor, To: 1})
-	want := downItems(key(plain, proto.KeyDown))
+	key(plain, proto.KeyDown)
+	want := downItems(key(plain, proto.KeyTab))
 	s.Handle(proto.Request{Type: proto.Cursor, To: 1})
-	if items := downItems(key(s, proto.KeyDown)); !slices.Equal(items, want) || !slices.Contains(items, "5 ") {
+	key(s, proto.KeyDown)
+	if items := downItems(key(s, proto.KeyTab)); !slices.Equal(items, want) || !slices.Contains(items, "5 ") {
 		t.Fatalf("之 的 ↓：%q，沒有紀錄時 %q", items, want)
 	}
 	key(s, proto.KeyEscape)

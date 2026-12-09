@@ -38,7 +38,7 @@ type candState struct {
 	cursor        int              // 反白的候選（items 的索引）；頁碼由它推得
 	literal       bool             // 符號候選：插入或替換字面文字，不作為詞彙學習
 	pending       bool             // 選取後消耗尚未完成的注音；取消時保留
-	raw           bool             // 一音節漢字候選的最後一項是原樣注音
+	raw           bool             // 一音節漢字候選有原樣注音（rawZhuyin）
 	matched       []string         // 與 items 等長（或 nil）：近音候選在詞庫中的讀音，原音為空字串
 	labels        []string         // 開啟候選時算一次的顯示原因；不隨反白或翻頁改變
 	english       bool             // 英文模式的自動補字候選
@@ -50,7 +50,7 @@ type candState struct {
 	syllable      *pendingLiteral  // 原樣留下的音節（#109）：選項是它的字、原按鍵、各聲調（openSyllableLiteral），選了注音仍是原樣音節
 	chars         int              // 原樣音節的清單：items[1:chars] 是這個讀音的字（#296），選了換回一般的字
 	flips         map[int]flipPick // ↓ 翻邊（P8）：candidate index → 換法（切法 2萬、英數組得出的 孬）
-	span          *spanBack        // 同一串按鍵的清單（修改「2萬」，openFlipSpan）：Tab 回去的清單
+	tabTo         func() bool      // Tab 換到的另一份清單（openPair）；nil 是換不到
 	tab           int8             // tabSwitches 試過的結果：0 還沒試、1 換得到、-1 換不到
 	kind          string
 	direct        bool  // empty composition: selection commits once.
@@ -60,6 +60,15 @@ type candState struct {
 func (s *Session) candidatePage() int { return s.cand.cursor / s.pageSize() }
 
 // hasExact 回報目前詞長是否有原音候選（非近音）。
+// rawZhuyin：i 是單字清單的原樣注音；openAt 把它排在最後，後面只可能再接原按鍵
+func (c *candState) rawZhuyin(i int) bool {
+	last := len(c.items) - 1
+	if c.keyLiterals[last] != "" {
+		last--
+	}
+	return c.raw && i == last
+}
+
 func (c *candState) hasExact() bool {
 	for i := range c.items {
 		if i >= len(c.matched) || c.matched[i] == "" {
@@ -87,6 +96,7 @@ func DefaultOptions() Options {
 
 type Session struct {
 	styleCycle *candState
+	upPick     bool // ↑ 輪換正在選字（cycleStyleCandidate）
 	InputStyle inputstyle.Rules
 	fullWidth  bool
 	styleGrid  bool
@@ -605,14 +615,14 @@ func (s *Session) key(k string) (handled bool, commit string) {
 			case "next":
 				s.moveHighlight(1)
 			default:
-				s.cycleCandidateLength(1)
+				s.switchCandidateList()
 			}
 		case proto.KeyBackTab: // Tab 的反方向
 			switch s.InputStyle.CandidateTab {
 			case "next":
 				s.moveHighlight(-1)
 			case "length":
-				s.cycleCandidateLength(-1)
+				s.switchCandidateList()
 			}
 		default:
 			if n := s.selectionIndex(k); n >= 0 {
@@ -1205,22 +1215,88 @@ func (s *Session) openCandidates(length int) {
 	pos := min(s.cursor, len(s.syls)-1)
 	if before {
 		pos = max(0, s.cursor-1)
+		if !symbol && s.cursor == len(s.syls) && s.spaceAt(pos) && s.alnumLiteralAt(pos-1) {
+			pos--
+		}
 	}
 	if s.literals[pos] {
+		if !before && s.openPair(func() bool { return s.openFlipSpanFrom(pos) }, func() bool { return s.openKeyChar(pos) }) {
+			return
+		}
 		s.openLiteralAt(pos)
 		return
 	}
-	anchor := pos
-	if before {
-		anchor = pos + 1
+	if length > 0 {
+		anchor := pos
+		if before {
+			anchor = pos + 1
+		}
+		s.openAnchored(anchor, length, before)
+		return
 	}
-	if length == 0 {
-		length = 1 // ↓ 一律先開游標旁那一個字（我｜說不上 是「說」、說｜不上 是「不」），Tab 才換更長（P8）
-	}
-	s.openAnchored(anchor, length, before)
+	s.openCaret(pos, before)
 }
 
-// skipLoneList：↓ 開的改組字區清單只有畫面上的樣子自己一個時，Tab 換得到別的清單就直接開那份（市值|12萬 的 1 → 修改「12萬」），
+func (s *Session) openCaret(pos int, before bool) {
+	s.refresh()
+	a, b := s.caretWord(pos)
+	charAnchor, wordAnchor := pos, a
+	if before {
+		charAnchor, wordAnchor = pos+1, b
+	}
+	char := func() bool { return s.openAnchored(charAnchor, 1, before) }
+	word := func() bool { return b-a > 1 && s.openAnchored(wordAnchor, b-a, before) }
+	if before && s.openPair(func() bool { return s.openFlipSpan(pos, -1, true) }, char) {
+		return
+	}
+	if before && b == pos+1 || !before && a == pos {
+		if s.openPair(word, char) {
+			return
+		}
+		char()
+		return
+	}
+	s.openPair(char, word)
+}
+
+// openPair 開 first 的清單，Tab 換到 second、再 Tab 換回來；first 開不了時回 false、不動候選
+func (s *Session) openPair(first, second func() bool) bool {
+	if !first() {
+		return false
+	}
+	s.cand.tabTo = func() bool {
+		if !s.openPair(second, first) {
+			return false
+		}
+		s.cand.tab = 1 // 換回去的那份剛開過，tabSwitches 不必再開開看
+		return true
+	}
+	return true
+}
+
+// caretWord：pos 那個字在畫面上的切法裡所在的詞 [a, b)；字數跟音節數不同的詞（尾端補全）開不成同長度的清單，只算這個字
+func (s *Session) caretWord(pos int) (a, b int) {
+	for _, g := range s.path {
+		if g.Start <= pos && pos < g.End {
+			if s.literals[pos] || utf8.RuneCountInString(g.Word) != g.End-g.Start {
+				break
+			}
+			return g.Start, g.End
+		}
+	}
+	return pos, pos + 1
+}
+
+// caretUnit：pos 所在的一格：字面文字是 literalFloor 那一格，字是它在切法裡的詞
+func (s *Session) caretUnit(pos int) (a, b int) {
+	if s.literals[pos] {
+		a = s.literalFloor(pos)
+		return a, s.literalStep(a, 1)
+	}
+	return s.caretWord(pos)
+}
+
+// skipLoneList：↓ 開的改組字區清單只有畫面上的樣子自己一個時，Tab 換得到別的清單就直接開那份，
 // 換不到就不開、畫面不變（2025年 的 2、空白；P8）。打到一半的注音（c.pending）選了會留成符號，照開；j／k 換字走到的照開，才換得下去。
 func (s *Session) skipLoneList() {
 	c := s.cand
@@ -1228,10 +1304,22 @@ func (s *Session) skipLoneList() {
 		return
 	}
 	if s.tabSwitches() {
-		s.cycleCandidateLength(1)
+		s.switchCandidateList()
 	} else {
 		s.cand = nil
 	}
+}
+
+func (s *Session) openKeyChar(pos int) bool {
+	text := string(s.syls[pos])
+	items := []string{text}
+	if r := []rune(text); len(r) == 1 {
+		if sym, ok := layout.Standard.Symbol(asciiOf(r[0])); ok {
+			items = append(items, string(sym))
+		}
+	}
+	s.openSymbols(items, pos, 1, false)
+	return true
 }
 
 // openLiteralAt 開 pos 那格照字面文字的候選：原樣音節的各聲調、英數組得出的字（openRunFlips）、符號的全半形與原按鍵。
@@ -1262,30 +1350,26 @@ func (s *Session) openLiteralAt(pos int) {
 	s.openSymbols(s.literalKeyAlternatives(alternatives, start, end-start), start, end-start, false)
 }
 
-// stepCandidate 把要修改的字往前（d=-1，j）或往後（d=1，k）換一個並重開候選（#193，照新酷音）：
-// 不必 Esc、←／→、再 ↓。換到的是緊鄰目前候選範圍的那個字（標點等原樣文字整段算一個），
-// 游標放到「修改字詞的位置」那一側再照 ↓ 的規則開窗（前方模式在字後、後方模式在字前）。
-// ↓ 一律先開單字（P8），所以一次換一個字（官方 BD-0e2d73 一次換一個詞是配合 ↓ 先開現有分詞）。
-// 後方模式在句尾開的前方候選也照後方模式往前換。已在頭尾時不動。
+// stepCandidate 是候選開著時的 j（d=-1）／k（d=1）：游標放到前一個／後一個 caretUnit 靠「修改字詞的位置」的那一側，再照 ↓ 開窗
 // 只用於改字的候選：Emoji／顏文字、中英混打的按鍵候選、注音打到一半的符號候選都不套用。
 func (s *Session) stepCandidate(d int) {
 	if !s.canStepCandidate() {
 		return
 	}
-	start, end := s.cand.start, s.cand.start+s.cand.length
+	s.refresh()
+	start, _ := s.caretUnit(s.cand.start)
+	_, end := s.caretUnit(s.cand.start + s.cand.length - 1)
 	if d < 0 && start == 0 || d > 0 && end >= len(s.syls) {
 		return
 	}
-	s.refresh()
-	switch {
-	case d < 0 && s.CandidateBeforeCursor:
-		s.cursor = start
-	case d < 0:
-		s.cursor = s.literalFloor(start - 1)
-	case s.CandidateBeforeCursor:
-		s.cursor = s.literalStep(s.literalFloor(end), 1)
-	default:
-		s.cursor = end
+	at := end
+	if d < 0 {
+		at = start - 1
+	}
+	a, b := s.caretUnit(at)
+	s.cursor = a
+	if s.CandidateBeforeCursor {
+		s.cursor = b
 	}
 	s.openCandidates(0)
 }
@@ -1374,7 +1458,7 @@ func (s *Session) openAt(pos, length int) bool {
 		nearMatched = append(nearMatched, readings...)
 	}
 	if len(near) > 0 {
-		items, matched = mergeFuzzy(items, near, nearMatched)
+		items, matched = mergeFuzzy(items, near, nearMatched, s.pageSize())
 	}
 	// 第一個是畫面上的字、反白在它上面，↓ 直接 Enter 畫面不變；其他照統計（P8：官方照統計排，畫面上是神經選的字時不在第一個）。
 	// 畫面上的字不是詞（說不上 的「說不」）也補在第一個；這個詞長沒有原音的詞時，只在畫面上同一個詞裡才補（開模糊音不改原音候選）。
@@ -1386,11 +1470,6 @@ func (s *Session) openAt(pos, length int) bool {
 	if len(items) == 0 && length > 1 {
 		return false // 沒有詞的詞長（果事物、億美元、賺快）Tab 跳過，不開只有原按鍵的清單
 	}
-	// Keep physical keys recoverable without creating Chinese-word preferences.
-	// The ordinary raw-zhuyin candidate remains last for existing clients.
-	// 排在畫面上的字後面的：神經判過的字（趴 的 q8、教 的 url，P8 翻邊）；只用數字鍵出的字（#134 的 5 之、#162 的 20 單）
-	// 要數字的人多；照位置組出的字（#274：i16 博、k27 的、u2/4 定）是引擎替使用者改的順序，同音字多時原按鍵在最後一頁找不到；
-	// 型號後面數字鍵開頭的字（#249：h264 的、Q2 的）前面的數字也可能還是型號。再來是神經判過的字的其他切法（斷 → 2萬 → 段…）。
 	insertRaw := func(at int, text string) {
 		items = slices.Insert(items, at, rawCandidate(text))
 		if matched != nil {
@@ -1402,13 +1481,6 @@ func (s *Session) openAt(pos, length int) bool {
 	if added {
 		flipAt[0] = flipPick{keep: true}
 	}
-	keys := s.originalMixedKeys(pos, length)
-	front := keys != "" && (length == 1 && (s.judgedKeysSecond(pos) || s.digitWordKeys(pos) || s.digitAfterAlnumKeys(pos)) || s.positionalKeysIn(pos, length))
-	if front {
-		keyLiterals[head] = keys
-		insertRaw(head, keys)
-		head++
-	}
 	if length == 1 {
 		for _, f := range s.chooseFlipChars(s.judgedSplits(pos)) {
 			flipAt[head] = f
@@ -1416,12 +1488,12 @@ func (s *Session) openAt(pos, length int) bool {
 			head++
 		}
 	}
-	if keys != "" && !front {
-		keyLiterals[len(items)] = keys
-		insertRaw(len(items), keys)
-	}
 	if length == 1 {
 		insertRaw(len(items), s.syls[pos].Text())
+	}
+	if keys := s.originalMixedKeys(pos, length); keys != "" {
+		keyLiterals[len(items)] = keys
+		insertRaw(len(items), keys)
 	}
 	s.cand = &candState{start: pos, length: length, items: items, raw: length == 1, matched: matched, keyLiterals: keyLiterals, flips: flipAt}
 	s.cand.labels = s.candidateLabels(s.cand)
@@ -1485,77 +1557,20 @@ func shownFirst(items []decode.Candidate, matched []string, shown string, readin
 
 func (s *Session) pages() int { return (len(s.cand.items) + s.pageSize() - 1) / s.pageSize() }
 
-// 候選開啟時 Tab 切至下一個較長詞長（d=1），最長後回到最短；Shift+Tab 反過來（d=-1）。不接受補全或提交。
-// 同一串按鍵的清單（修改「2萬」）照「修改字詞的位置」只往一個方向包：前方模式（含句尾）從 萬 的單字多一步，
-// 後方模式從前段的照字面清單（市值|2萬 的 2 / ㄉ）換過去，再 Tab 回來；市值2|萬 兩種模式都不包 2。
-func (s *Session) cycleCandidateLength(d int) {
-	c := s.cand
-	if c == nil || c.mixed {
-		return
-	}
-	if c.span != nil && c.span.literal {
-		if !c.span.lone {
-			s.openLiteralAt(c.span.at)
-		}
-		return
-	}
-	if c.literal {
-		if q, ok := s.flipFromLiteral(); ok {
-			s.openFlipSpan(q, spanBack{literal: true, lone: len(c.items) < 2, at: c.start})
-		}
-		return
-	}
-	anchor, maxLen := s.lengthAnchor(c)
-	// 步驟 0 是單字，1 是同一串按鍵的清單，k ≥ 2 是 k 個字的詞。
-	step := c.length
-	if c.span != nil {
-		step = 1
-	} else if c.length == 1 {
-		step = 0
-	}
-	n := maxLen + 1
-	for i := 1; i <= n; i++ {
-		next := ((step+d*i)%n + n) % n
-		if next == 1 && c.before && s.openFlipSpan(anchor-1, spanBack{}) || next != 1 && s.openAnchored(anchor, max(next, 1), c.before) {
-			return
-		}
+func (s *Session) switchCandidateList() {
+	if c := s.cand; c != nil && c.tabTo != nil && !c.tabTo() {
+		s.cand = c
 	}
 }
 
-// lengthAnchor：換詞長時固定的那一端（後方模式是開頭、前方模式是結尾）與最長詞長。
-func (s *Session) lengthAnchor(c *candState) (anchor, maxLen int) {
-	if c.before {
-		anchor = c.start + c.length
-		return anchor, min(decode.MaxLen(s.dec.Lex), anchor)
-	}
-	return c.start, min(decode.MaxLen(s.dec.Lex), len(s.syls)-c.start)
-}
-
-// tabSwitches：Tab 換得到另一份清單（值 在 市值2億美元 裡換不到），跟 cycleCandidateLength 同一套判斷，同一份清單只試一次。
-// 不是單字的清單一定換得回單字；單字清單看同一串按鍵的清單（前方模式）和兩字以上的詞長：只看 flipSpan、不開會問神經的清單，
-// 詞長要開開看有沒有詞，試完換回來。
+// tabSwitches：Tab 換得到另一份清單；要真的開開看再換回來，同一份清單只試一次
 func (s *Session) tabSwitches() bool {
 	c := s.cand
 	if c.tab != 0 {
 		return c.tab > 0
 	}
-	ok := c.span != nil || c.length > 1
-	switch {
-	case c.mixed: // 待定按鍵沒有別的詞長（cycleCandidateLength 不動），不往下開開看
-	case c.span != nil && c.span.lone:
-		ok = false
-	case c.literal:
-		_, ok = s.flipFromLiteral()
-	case !ok:
-		anchor, maxLen := s.lengthAnchor(c)
-		if c.before {
-			_, _, ok = s.flipSpan(anchor - 1)
-		}
-		for k := 2; !ok && k <= maxLen; k++ {
-			ok = s.openAnchored(anchor, k, c.before)
-		}
-		s.cand = c
-	}
+	ok := c.tabTo != nil && c.tabTo()
+	s.cand = c
 	c.tab = -1
 	if ok {
 		c.tab = 1
@@ -1589,12 +1604,12 @@ func (s *Session) selectCandidate(id int) bool {
 	if s.cand.mixed {
 		return s.selectMixed(id)
 	}
-	if s.cand.literal || s.cand.keyLiterals[id] != "" || s.cand.raw && id == len(s.cand.items)-1 {
+	if s.cand.literal || s.cand.keyLiterals[id] != "" || s.cand.rawZhuyin(id) {
 		return s.selectLiteral(id)
 	}
 	start, length := s.cand.start, s.cand.length
 	c, end := s.cand.items[id].Entry, start+length
-	lock := decode.Lock{Word: c.Surface, Len: length}
+	lock := decode.Lock{Word: c.Surface, Len: length, Cycled: s.upPick}
 	if id < len(s.cand.matched) {
 		lock.Matched = s.cand.matched[id] // 跨音手選：鎖定連同它的讀音，近音路徑持續到鎖定解除
 	}
@@ -1615,7 +1630,7 @@ func (s *Session) lockSelection(start int, lock decode.Lock, correction bool) {
 	end := start + lock.Len
 	shown, auto := slices.Clone(s.path), slices.Clone(s.autoLog)
 	for _, g := range s.path {
-		if g.Start <= start && start < g.End && (g.Word != lock.Word || g.Start != start || g.End != end) {
+		if !lock.Cycled && g.Start <= start && start < g.End && (g.Word != lock.Word || g.Start != start || g.End != end) {
 			s.rejected = append(s.rejected, personal.RejectedSeg{Word: g.Word, Start: g.Start, End: g.End, Correction: g.Correction})
 		}
 	}
@@ -1724,7 +1739,7 @@ func (s *Session) commit() string {
 		}
 		ev.Path = append(ev.Path, personal.Seg{
 			Word: g.Word, Start: g.Start, End: g.End, Partial: g.Partial,
-			Manual:     locked && l.Word == g.Word && l.Len == g.End-g.Start,
+			Manual:     locked && l.Word == g.Word && l.Len == g.End-g.Start && !l.Cycled,
 			Completion: locked && l.Word == g.Word && l.Len == g.End-g.Start && l.Completion,
 			Suggested:  locked && l.Suggested,
 			Fuzzy:      s.fuzzyTouches(g.Start, g.End) || untonedTouches(syls, g.Start, g.End),

@@ -120,7 +120,6 @@ func TestAlternatingTopReadingsShareLearning(t *testing.T) {
 		// 用 learn 這個讀音手選一次「不會」，之後照預設送出幾次。
 		symbolType(s, c.learn)
 		key(s, proto.KeyDown)
-		key(s, proto.KeyTab) // ↓ 先開單字，Tab 換到詞
 		id := slices.Index(texts(s.snapshot().Candidates.Items), "不會")
 		if id < 0 {
 			t.Fatalf("%s 的候選應有「不會」：%v", c.learn, texts(s.snapshot().Candidates.Items))
@@ -176,7 +175,6 @@ func TestLearnedWordDoesNotTakeOverItsRuleReading(t *testing.T) {
 	// 真的用 ㄉㄡ ㄕˋ 打「都市」的人（手選一次）照常學得到。
 	symbolType(s, "ㄉㄡ ㄕˋ")
 	key(s, proto.KeyDown)
-	key(s, proto.KeyTab) // ↓ 先開單字，Tab 換到詞
 	id := slices.Index(texts(s.snapshot().Candidates.Items), "都市")
 	if id < 0 {
 		t.Fatalf("ㄉㄡ ㄕˋ 的候選應有「都市」：%v", texts(s.snapshot().Candidates.Items))

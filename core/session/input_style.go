@@ -47,7 +47,7 @@ func (s *Session) pageSize() int {
 	if s.InputStyle.CandidatePageSize == 9 {
 		return 9
 	}
-	return 10
+	return perPage
 }
 
 func fullWidthASCII(k string) string {
@@ -223,8 +223,7 @@ func (s *Session) styleKey(k string) (handled bool, commit string, done bool) {
 	return false, "", false
 }
 
-// cycleStyleCandidate 是 ↑：照微軟，游標處的字直接換成 ↓ 清單的下一個候選、不開候選窗，連按接著換
-// （↓ 先開游標旁那一個字，所以換的也是那個字）。原始按鍵與原樣注音不在輪換裡
+// cycleStyleCandidate 是 ↑：照微軟，游標處的字詞直接換成 ↓ 清單的下一個候選、不開候選窗，連按接著換。原始按鍵與原樣注音不在輪換裡
 // （「我們很好」↑ 不會變回 cp3cl3）。全形符號照 ↓ 清單的順序換下一個全形；半形符號、英數、
 // 還沒定案的混打按鍵與原樣音節不動。
 func (s *Session) cycleStyleCandidate() {
@@ -246,6 +245,10 @@ func (s *Session) cycleStyleCandidate() {
 	ids, at := s.cycleChoices(c)
 	if continuing {
 		at = slices.Index(ids, c.cursor)
+	} else if len(ids) < 2 && c.tabTo != nil && c.tabTo() {
+		c = s.cand
+		s.cand = nil
+		ids, at = s.cycleChoices(c)
 	}
 	if len(ids) == 0 || len(ids) == 1 && at == 0 {
 		return
@@ -255,9 +258,9 @@ func (s *Session) cycleStyleCandidate() {
 	s.cand, s.styleCycle = c, c
 	start, length := c.start, c.length
 	cursor, advance, before := s.cursor, s.AdvanceAfterSelect, len(s.syls)
-	s.AdvanceAfterSelect = false
+	s.AdvanceAfterSelect, s.upPick = false, true
 	s.selectCandidate(s.candidateID(id))
-	s.AdvanceAfterSelect = advance
+	s.AdvanceAfterSelect, s.upPick = advance, false
 	// 全形符號的字數不一定一樣（——／—、……／…）：之後的輪換與游標照換上去的長度。
 	grown := len(s.syls) - before
 	c.length += grown
@@ -278,13 +281,16 @@ func (s *Session) cycleChoices(c *candState) (ids []int, at int) {
 	at = -1
 	for id := range c.items {
 		text := c.items[id].Entry.Surface
-		if _, flip := c.flips[id]; flip || c.keyLiterals[id] != "" || c.raw && id == len(c.items)-1 || c.literal && !fullWidthSymbol(text) {
+		if _, flip := c.flips[id]; flip || c.keyLiterals[id] != "" || c.rawZhuyin(id) || c.literal && !fullWidthSymbol(text) {
 			continue
 		}
 		if text == current && at < 0 {
 			at = len(ids)
 		}
 		ids = append(ids, id)
+		if !c.literal && len(ids) >= 4 && at >= 0 {
+			break
+		}
 	}
 	return ids, at
 }

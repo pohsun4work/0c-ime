@@ -44,53 +44,39 @@ func positionalKeysSession() *Session {
 	return s
 }
 
-// #274：中英混打照位置組字（按鍵不照聲母、介音、韻母的順序：#119 的 i16 博、k27 的，#256 的 u2/4 定、2/u4 定、
-// 9j4 外、ur04 見、u2, 跌）時，在字上按 ↓，第一個仍是畫面上的字，原按鍵排第二個，同音字多也在第一頁，選了變回原按鍵。
-func TestMixedPositionalKeysOnFirstPage(t *testing.T) {
+// 中英混打出的字（照位置組的 i16 博、k27 的，照順序打的 ji3 我，數字鍵的 54 至）按 ↓，第一個是畫面上的字，
+// 最後是注音、原按鍵，選了變回原按鍵。
+func TestMixedRawKeysLast(t *testing.T) {
 	for _, tc := range []struct{ keys, first, raw, commit string }{
 		{"i16", "博", "i16", "i16"}, {"k27", "的", "k27", "k27"}, {"u2/4", "定", "u2/4", "u2/4"}, {"2/u4", "定", "2/u4", "2/u4"},
 		{"9j4", "外", "9j4", "9j4"}, {"ur04", "見", "ur04", "ur04"}, {"u2, ", "跌", "u2, ", "u2, "},
-		{"ji3k27", "的", "k27", "我k27"}, // 前面有字也一樣
+		{"ji3k27", "的", "k27", "我k27"}, {"ji3", "我", "ji3", "ji3"}, {"54", "至", "54", "54"},
 	} {
 		s := positionalKeysSession()
 		mixedType(s, tc.keys)
-		snap := key(s, proto.KeyDown)
-		got := downItems(snap)
-		if len(got) < 2 || got[0] != tc.first || got[1] != tc.raw {
-			t.Errorf("%q 按 ↓ 第一頁：%q，要第一個 %s、第二個 %q", tc.keys, got, tc.first, tc.raw)
+		key(s, proto.KeyDown)
+		got := texts(allItems(s))
+		if len(got) < 3 || got[0] != tc.first || got[len(got)-1] != tc.raw || zhuyin.ClassOf([]rune(got[len(got)-2])[0]) == zhuyin.None {
+			t.Errorf("%q 按 ↓：%q，要第一個 %s、最後是注音、%q", tc.keys, got, tc.first, tc.raw)
 			continue
 		}
-		s.Handle(proto.Request{Type: proto.Select, Index: snap.Candidates.Items[1].ID})
+		pickText(t, s, tc.raw)
 		if commit := key(s, proto.KeyEnter).Commit; commit != tc.commit {
 			t.Errorf("%q 選原按鍵後提交 %q，要 %q", tc.keys, commit, tc.commit)
 		}
 	}
 }
 
-// #274：照位置組出的字在詞裡（cl3k27 的「好的」）時，↓ 先開的單字清單 k27 排第二，Tab 換成的詞清單第二個是整串原按鍵。
-func TestMixedPositionalKeysInWordOnFirstPage(t *testing.T) {
+// 照位置組出的字在詞裡（cl3k27 的「好的」）時，↓ 開的詞清單最後是整串原按鍵，Tab 換到的單字清單最後是 k27。
+func TestMixedRawKeysLastInWord(t *testing.T) {
 	s := positionalKeysSession()
 	mixedType(s, "cl3k27")
-	if got := downItems(key(s, proto.KeyDown)); len(got) < 2 || got[0] != "的" || got[1] != "k27" {
-		t.Errorf("cl3k27 按 ↓：%q，要第一個 的、第二個 k27", got)
+	key(s, proto.KeyDown)
+	if got := texts(allItems(s)); len(got) < 2 || got[0] != "好的" || got[len(got)-1] != "cl3k27" {
+		t.Errorf("cl3k27 按 ↓：%q，要第一個 好的、最後一個 cl3k27", got)
 	}
-	if got := downItems(key(s, proto.KeyTab)); len(got) < 2 || got[0] != "好的" || got[1] != "cl3k27" {
-		t.Fatalf("cl3k27 按 ↓ Tab：%q，要第一個 好的、第二個 cl3k27", got)
-	}
-}
-
-// #274 只動照位置組出的字：照順序打的混打（ji3 我、ru04 見）原按鍵照舊排在同音字後面，數字鍵出的字（54 至）照舊第二個。
-func TestMixedOrderedKeysStayLast(t *testing.T) {
-	for _, tc := range []struct {
-		keys   string
-		second bool
-	}{{"ji3", false}, {"ru04", false}, {"54", true}} {
-		s := positionalKeysSession()
-		mixedType(s, tc.keys)
-		snap := key(s, proto.KeyDown)
-		got := downItems(snap)
-		if second := len(got) > 1 && got[1] == tc.keys; second != tc.second {
-			t.Errorf("%q 按 ↓：%q，原按鍵排第二：%v，要 %v", tc.keys, got, second, tc.second)
-		}
+	key(s, proto.KeyTab)
+	if got := texts(allItems(s)); len(got) < 2 || got[0] != "的" || got[len(got)-1] != "k27" {
+		t.Fatalf("cl3k27 按 ↓ Tab：%q，要第一個 的、最後一個 k27", got)
 	}
 }

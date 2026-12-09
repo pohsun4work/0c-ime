@@ -13,7 +13,7 @@ const (
 	AlnumUnknown AlnumKind = iota
 	// AlnumLiteral：照字面，不組成中文（win10、ps4、usb4）。
 	AlnumLiteral
-	// AlnumKeysSecond：照順序打就是常用的注音（mp3 允、m3 與）：照舊出字，↓ 第二項是原按鍵。
+	// AlnumKeysSecond：照順序打就是常用的注音（mp3 允、m3 與），照舊出字
 	AlnumKeysSecond
 )
 

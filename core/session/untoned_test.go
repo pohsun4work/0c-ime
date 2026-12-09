@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"unicode/utf8"
 
 	"github.com/0c-biggo/0c-ime/core/decode"
 	"github.com/0c-biggo/0c-ime/core/layout"
@@ -127,8 +126,7 @@ func TestTonelessCandidatesMixTones(t *testing.T) {
 	}
 	key(s, proto.KeyEscape)
 	key(s, proto.KeyHome)
-	key(s, proto.KeyDown)
-	snap = key(s, proto.KeyTab) // ↓ 先開單字，Tab 換成兩個字
+	snap = key(s, proto.KeyDown)
 	got = map[string]bool{}
 	for _, it := range snap.Candidates.Items {
 		got[it.Text] = true
@@ -182,8 +180,7 @@ func TestTonelessPickIsLearnedWithLexiconReading(t *testing.T) {
 	}
 	typeBare(s, "ㄏㄨㄟㄧ")
 	key(s, proto.KeyHome)
-	key(s, proto.KeyDown)
-	snap := key(s, proto.KeyTab)
+	snap := key(s, proto.KeyDown)
 	picked := false
 	for _, it := range snap.Candidates.Items {
 		if it.Text == "回憶" {
@@ -232,18 +229,7 @@ func TestTonelessUnresolvedReadingIsNotLearned(t *testing.T) {
 			if got := s.snapshot().Text(); got != tc.shown {
 				t.Fatalf("選字前顯示 %q", got)
 			}
-			snap := key(s, proto.KeyDown)
-			picked := false
-			for _, it := range snap.Candidates.Items {
-				if it.Text == tc.pick {
-					s.Handle(proto.Request{Type: proto.Select, Index: it.ID})
-					picked = true
-					break
-				}
-			}
-			if !picked {
-				t.Fatalf("候選沒有 %q：%+v", tc.pick, snap.Candidates.Items)
-			}
+			pickHere(t, s, tc.pick)
 			if len(s.path) != 1 || s.path[0].Word != "你號" || !s.path[0].Correction {
 				t.Fatalf("前提：修正詞包住手選：%+v", s.path)
 			}
@@ -271,21 +257,21 @@ func withNiHaoCorrection(s *Session, uni float64) *Session {
 	return s
 }
 
-// pickHere 在游標處開候選、選 word。
-// pickHere 在游標處按 ↓，照 word 的字數按 Tab 換詞長，選 word。
+// pickHere 在游標處按 ↓，清單裡沒有 word 時按 Tab 換到另一份清單再找，選 word。
 func pickHere(t *testing.T, s *Session, word string) {
 	t.Helper()
 	snap := key(s, proto.KeyDown)
-	for snap.Candidates != nil && snap.Candidates.Length < utf8.RuneCountInString(word) {
-		snap = key(s, proto.KeyTab)
-	}
-	if snap.Candidates != nil {
+	for range 2 {
+		if snap.Candidates == nil {
+			break
+		}
 		for _, it := range snap.Candidates.Items {
 			if it.Text == word {
 				s.Handle(proto.Request{Type: proto.Select, Index: it.ID})
 				return
 			}
 		}
+		snap = key(s, proto.KeyTab)
 	}
 	t.Fatalf("候選沒有 %q：%+v", word, snap.Candidates)
 }

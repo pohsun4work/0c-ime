@@ -105,7 +105,7 @@ dn-04	dk3g4ul42j042ji␣{Left}{Left}{Down}{Enter}	可是要2萬多	P8：↓ 第�
 dn-05	z0␣1u0␣{Left}{Down}{Down}{Enter}	翻編	P8：一般中文 ↓ 第二個是統計首選
 dn-06	284e945j04dj94fu06{Left}{Left}{Left}{Down}{Down}{Enter}	大概5萬塊錢	P8：↓ 第二個是切法，選了其餘照常神經；官方 大概賺快錢、↓ 沒有 5萬
 dn-07	dk3g4ul42j042ji␣{Left}{Left}{Down}{Down}{Enter}	可是要斷多	P8：切出來的字 ↓ 第二個翻回去
-dn-08	ji3aq8␣{Down}{Down}{Enter}	我aq8␣	P8：判成中文 ↓ 第二個是原按鍵；官方在第 2 頁
+dn-08	ji3aq8␣{Down}{End}{Enter}	我aq8␣	P13：判成中文 ↓ 最後是原按鍵（P8 排第二）；官方在第 2 頁
 dn-09	ji3ssl␣{Down}{pick:孬}	我孬	P8：判成英文 ↓ 列規則組得出的中文；官方 ↓ 只有 s
 dn-10	go␣up␣{Down}{pick:ㄧㄣ}	go␣ㄧㄣ	P8：判成英文 ↓ 最後是注音
 re-01	g4562u4ao3m06{Left}{Left}{Backspace}u4	市值2億美元	P8：刪掉億再打，沒結算的 2 跟 u4 接成同一串重判，參考游標後的 美元；官方 市值億美元
@@ -208,3 +208,15 @@ cz-28	ao{Right}{Tab}	aorta	P12：→ 換成原按鍵後照樣補全（詞頻字�
 cz-29	gllll␣	稍	P12
 cz-30	ji3.{Enter}	我ㄡ	P12
 cz-31	ji3vuj{Backspace};3	我想	P12：退格前是組不成音節的亂碼，照一般打字判斷
+dn-12	g6ru04{Home}{Down}{Tab}{pick:十}	十件	P13：↓ 照整句切法開整個詞，Tab 換游標旁的字；手選後其他字照常由模型選
+dn-13	vu{Down}{Down}{Enter}	vu	P13：注音清單第二個是原按鍵；官方 ↓ 是整組注音符號
+dn-14	uv{Right}{Down}{pick:西}	西	P13：英數清單接組得出的中文（排正）
+dn-15	2024{Down}{pick:但}	但	P13：英數清單接組得出的中文（數字照官方組字）；官方 2024 是 但
+dn-16	gg␣{Down}{pick:詩}	詩	P13：英數清單接組得出的中文（重複按合併）
+dn-17	r␣{Down}{pick:right}	right␣	P13：最後是英數後的空白時開前一個；英數清單接同開頭的英文詞
+dn-18	ji3a␣{Down}{End}{Enter}	我ㄇ	P13：最後是英數後的空白時開前一個，注音在英數清單最後
+up-01	w8␣{Up}	她	P13：↑ 換成下一個候選，不開候選窗
+up-02	w8␣{Up}{Up}{Up}{Up}	他	P13：↑ 只在畫面上的字和 3 個候選間輪換
+up-03	y94{Up}	再	P13
+up-04	cl32{Up}	好ㄉ	P13：游標在注音上 ↑ 不動作
+up-05	ji3<{Up}	我<	P13：游標在半形符號上 ↑ 不動作

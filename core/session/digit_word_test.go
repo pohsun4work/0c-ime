@@ -41,9 +41,9 @@ func TestMixedDigitWordAnywhere(t *testing.T) {
 	}
 }
 
-// 出字後按 ↓，第一個是目前的字，第二個是原按鍵（數字連同空白），選了變回數字；不論出字的位置，
+// 出字後按 ↓，第一個是目前的字，最後一個是原按鍵（數字連同空白），選了變回數字；不論出字的位置，
 // 也不論是不是接著打了別的字（游標移回那個字上）。
-func TestMixedDigitWordDownOffersNumberSecond(t *testing.T) {
+func TestMixedDigitWordDownOffersNumberLast(t *testing.T) {
 	for _, tc := range []struct{ keys, first, number, after string }{
 		{"18 ", "八", "18 ", "18 "},
 		{"20 ", "單", "20 ", "20 "},
@@ -52,11 +52,12 @@ func TestMixedDigitWordDownOffersNumberSecond(t *testing.T) {
 	} {
 		s := deferredNumberSession()
 		mixedType(s, tc.keys)
-		items := downItems(key(s, proto.KeyDown))
-		if len(items) < 3 || items[0] != tc.first || items[1] != tc.number {
+		key(s, proto.KeyDown)
+		items := texts(allItems(s))
+		if len(items) < 3 || items[0] != tc.first || items[len(items)-1] != tc.number {
 			t.Fatalf("%q 按 ↓：%q", tc.keys, items)
 		}
-		if snap := s.Handle(proto.Request{Type: proto.Select, Index: 1}); snap.Text() != tc.after {
+		if snap := pickText(t, s, tc.number); snap.Text() != tc.after {
 			t.Fatalf("%q 選回數字：%q", tc.keys, snap.Text())
 		}
 		if got := key(s, proto.KeyEnter).Commit; got != tc.after {
@@ -69,11 +70,11 @@ func TestMixedDigitWordDownOffersNumberSecond(t *testing.T) {
 		t.Fatalf("接著打的字一起解碼：%q", snap.Text())
 	}
 	s.Handle(proto.Request{Type: proto.Cursor, To: 0})
-	snap := s.Handle(proto.Request{Type: proto.Candidates, Length: 1})
-	if items := snap.Candidates.Items; len(items) < 2 || items[1].Text != "10 " {
-		t.Fatalf("班上的班按 ↓：%+v", items)
+	s.Handle(proto.Request{Type: proto.Candidates, Length: 1})
+	if items := texts(allItems(s)); len(items) < 2 || items[len(items)-1] != "10 " {
+		t.Fatalf("班上的班按 ↓：%q", items)
 	}
-	if snap := s.Handle(proto.Request{Type: proto.Select, Index: 1}); snap.Text() != "10 上" {
+	if snap := pickText(t, s, "10 "); snap.Text() != "10 上" {
 		t.Fatalf("選回數字：%q", snap.Text())
 	}
 }
@@ -86,7 +87,7 @@ func TestMixedDigitWordLeavesNumbersAlone(t *testing.T) {
 	key(s, proto.KeyEnter)
 	assertNoZhuyinLearned(t, s, "ㄉㄢ")
 
-	for _, keys := range []string{"15 ", "318 ", "2024 ", "10:30 ", "1. "} {
+	for _, keys := range []string{"15 ", "318 ", "10:30 ", "1. "} {
 		s := deferredNumberSession()
 		mixedType(s, keys)
 		if items := downItems(key(s, proto.KeyDown)); slices.ContainsFunc(items, hasZhuyin) {

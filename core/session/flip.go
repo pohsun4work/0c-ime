@@ -86,31 +86,40 @@ func (s *Session) judgedSplits(pos int) []flipPick {
 	return flips
 }
 
-// spanBack：同一串按鍵的清單（openFlipSpan）是從哪份清單 Tab 過來的，再 Tab 回得去。literal 時是後方模式從照字面清單
-// （市值|2萬 的 2，位置 at）來的，否則是前方模式從字的單字清單來的。lone：那份照字面清單只有自己一個（市值|12萬 的 1），
-// 不回去，Tab 不動。
-type spanBack struct {
-	literal, lone bool
-	at            int
-}
-
-// flipSpan：q 是神經判過、前段照字面還在的字（2萬 的 萬），而且其他切法有字時，回傳同一串按鍵的起點與其他切法。
-func (s *Session) flipSpan(q int) (start int, splits []flipPick, ok bool) {
+// flipSpan：q 是神經判過、前段照字面還在的字（2萬 的 萬），而且其他切法有字時，回傳同一串按鍵從 from 開始的其他切法；
+// from 是 -1 時從整串的起點，在前段裡時從那裡開始，前段切在 from 前面的切法不列
+func (s *Session) flipSpan(q, from int) (start int, splits []flipPick, ok bool) {
 	if q < 0 || q >= len(s.syls) {
 		return 0, nil, false
 	}
 	start, _, cut, ok := s.judgedKeys(q)
-	if !ok || cut == 0 {
+	if !ok || cut == 0 || from >= start+cut {
 		return 0, nil, false
 	}
-	splits = s.judgedSplits(q)
-	return start, splits, slices.ContainsFunc(splits, func(f flipPick) bool { return s.hasSyllableChars(f.syl) })
+	skip := max(0, from-start)
+	for _, f := range s.judgedSplits(q) {
+		if len(f.prefix) >= skip {
+			f.start, f.prefix = start+skip, f.prefix[skip:]
+			splits = append(splits, f)
+		}
+	}
+	return start + skip, splits, slices.ContainsFunc(splits, func(f flipPick) bool { return s.hasSyllableChars(f.syl) })
 }
 
-// openFlipSpan 開同一串按鍵 [start, q+1) 的清單（flipSpan）：畫面上的樣子（選了不動）、其他切法的所有字（神經選的排第一，
-// 其他照前文）與注音。沒有時回 false、不動候選。
-func (s *Session) openFlipSpan(q int, back spanBack) bool {
-	start, splits, ok := s.flipSpan(q)
+func (s *Session) openFlipSpanFrom(pos int) bool {
+	q := pos
+	for q < len(s.syls) && s.literals[q] {
+		q++
+	}
+	if start, _, _, ok := s.judgedKeys(q); !ok || start > pos {
+		return false
+	}
+	return s.openFlipSpan(q, pos, false)
+}
+
+// openFlipSpan 開同一串按鍵的清單（flipSpan）；沒有時回 false、不動候選
+func (s *Session) openFlipSpan(q, from int, before bool) bool {
+	start, splits, ok := s.flipSpan(q, from)
 	if !ok {
 		return false
 	}
@@ -118,7 +127,7 @@ func (s *Session) openFlipSpan(q int, back spanBack) bool {
 	for _, f := range s.chooseFlipChars(slices.Clone(splits)) {
 		preferred[f.keys] = f.char
 	}
-	c := &candState{start: start, length: q + 1 - start, before: !back.literal, flips: map[int]flipPick{}, span: &back}
+	c := &candState{start: start, length: q + 1 - start, before: before, flips: map[int]flipPick{}}
 	add := func(f flipPick, text string) {
 		c.flips[len(c.items)] = f
 		c.items = append(c.items, rawCandidate(text))
@@ -142,32 +151,6 @@ func (s *Session) openFlipSpan(q int, back spanBack) bool {
 	}
 	s.cand = c
 	return true
-}
-
-// flipFromLiteral：開著的照字面清單是神經判過的字 q 的前段、同一串按鍵從這份清單開始（市值|2萬 的 2）時回傳 q。
-// 同一串按鍵在照字面的後面，前方模式（含句尾）和開在游標前的（hello< 的 <）不往後包。
-func (s *Session) flipFromLiteral() (int, bool) {
-	c := s.cand
-	if c == nil || !c.literal || s.candidateBefore() || c.start+c.length <= s.cursor {
-		return 0, false
-	}
-	q := c.start + c.length
-	for q < len(s.syls) && s.literals[q] {
-		q++
-	}
-	start, _, ok := s.flipSpan(q)
-	return q, ok && start == c.start
-}
-
-// judgedKeysSecond：神經判過的字，原按鍵排在畫面上的字後面（趴 的 q8、r萬 的 j04）。整串是數字鍵開頭、照順序打的注音
-// （斷 和 2萬 的 2j04、邊 的 1u0）只因為數字鍵開頭而問神經，原按鍵不是另一邊，照舊。
-func (s *Session) judgedKeysSecond(pos int) bool {
-	_, all, _, ok := s.judgedKeys(pos)
-	if !ok {
-		return false
-	}
-	whole, strict := s.strictSyllables(all)
-	return !('0' <= all[0] && all[0] <= '9' && strict && len(whole) == 1)
 }
 
 // literalTextIs：[start, end) 都是字面文字，內容是 text（全形時是它的全形）。
@@ -251,9 +234,7 @@ func (s *Session) chooseFlipChars(flips []flipPick) []flipPick {
 	return out
 }
 
-// openRunFlips：pos 在使用者打的英數上（判成英文、照字面留下的 ssl、up；pos 是緊接在後的空白也算）時，↓ 第一項是那串英數
-// （選了不動），接著是它整串照規則組得出的讀音的字（順序照前一個字的語境），最後是原樣的注音。空白當一聲用掉。
-// 組不出一個音節的（ok、hello）、單一個字母（a 的 ㄇ 另見 lonePhoneticKeyAt）不開，回 false。
+// openRunFlips 開 pos 那串使用者打的英數（pos 是緊接在後的空白也算）的清單；只有英數自己時不開，回 false
 func (s *Session) openRunFlips(pos int) bool {
 	a, b, ok := s.typedRun(pos)
 	if !ok {
@@ -261,43 +242,79 @@ func (s *Session) openRunFlips(pos int) bool {
 	}
 	shown := s.spanText(a, b-a)
 	run := strings.Map(asciiOf, shown)
-	body, key, tone := run, " ", zhuyin.Tone1
-	if sym, ok := layout.Standard.Symbol(rune(run[len(run)-1])); ok && zhuyin.ClassOf(sym) == zhuyin.Tone {
-		body, key, tone = run[:len(run)-1], run[len(run)-1:], sym // mp3 的 3 是聲調
-	}
-	syl, ok := zhuyin.Syllable(""), false
-	if syls, strict := s.strictSyllables(body + key); strict && len(syls) == 1 {
-		syl, ok = syls[0], true
-	} else if at, done, repaired := s.repairFor(body, key, tone); repaired && at == 0 {
-		syl, ok = done, true
-	}
-	if !ok {
-		return false
-	}
-	end, keys := b, run
-	if key == " " && s.spaceAt(b) {
-		end, keys = b+1, run+" "
-	}
 	items := []string{shown}
 	flips := map[int]flipPick{0: {keep: true}}
-	pick := flipPick{start: a, end: end, syl: syl, keys: keys}
-	for _, char := range s.syllableChars(syl, a) {
-		if len(items) > mixedToneCharLimit {
-			break
+	if !s.english && strings.ContainsFunc(run, unicode.IsLetter) { // 英文模式的英文詞由英文補全（refreshEnglishCandidates）列
+		for _, w := range s.englishPrefix(run, runEnglishWords+1) {
+			if len(items) <= runEnglishWords && !strings.EqualFold(w.Text, run) {
+				flips[len(items)] = flipPick{start: a, end: b, prefix: w.Text}
+				items = append(items, s.mixedLiteralText(w.Text))
+			}
 		}
-		pick.char = char
-		flips[len(items)] = pick
-		items = append(items, char)
 	}
-	pick.char = ""
-	flips[len(items)] = pick
-	items = append(items, syl.Text())
-	s.openSymbols(items, a, end-a, false)
+	if b-a == 1 {
+		if len(items) == 1 {
+			return false
+		}
+		rest := s.literalKeyAlternatives([]string{shown}, a, 1)
+		s.openSymbols(append(items, rest[1:]...), a, 1, false)
+		s.cand.flips = flips
+		return true
+	}
+	if syl, key, ok := s.runSyllable(run); ok {
+		end, keys := b, run
+		if key == " " && s.spaceAt(b) {
+			end, keys = b+1, run+" "
+		}
+		pick := flipPick{start: a, end: end, syl: syl, keys: keys}
+		for _, char := range s.syllableChars(syl, a) {
+			pick.char = char
+			flips[len(items)] = pick
+			items = append(items, char)
+		}
+		pick.char = ""
+		flips[len(items)] = pick
+		items = append(items, syl.Text())
+	}
+	if len(items) == 1 {
+		return false
+	}
+	s.openSymbols(items, a, b-a, false)
 	s.cand.flips = flips
 	return true
 }
 
-// typedRun：pos（或 pos 是緊接著的空白時它前面）那一串使用者打的英數 [a, b)（全形時是全形），至少兩個字、有字母。
+const runEnglishWords = 5
+
+// runSyllable：英數 run 整串組成的一個音節；key 是結尾的聲調鍵，沒有聲調鍵時是一聲的空白
+func (s *Session) runSyllable(run string) (syl zhuyin.Syllable, key string, ok bool) {
+	body, key, tone := run, " ", zhuyin.Tone1
+	if sym, ok := layout.Standard.Symbol(rune(run[len(run)-1])); ok && zhuyin.ClassOf(sym) == zhuyin.Tone {
+		body, key, tone = run[:len(run)-1], run[len(run)-1:], sym // mp3 的 3 是聲調
+	}
+	if body == "" {
+		return "", "", false
+	}
+	if syls, strict := s.strictSyllables(body + key); strict && len(syls) == 1 {
+		return syls[0], key, true
+	}
+	if at, done, repaired := s.repairFor(body, key, tone); repaired && at == 0 {
+		return done, key, true
+	}
+	var c zhuyin.Composer
+	for _, k := range body {
+		sym, ok := layout.Standard.Symbol(k)
+		cl := zhuyin.ClassOf(sym)
+		if !ok || cl == zhuyin.None || cl == zhuyin.Tone || c.Slot(cl) != 0 && c.Slot(cl) != sym {
+			return "", "", false
+		}
+		c.Add(sym)
+	}
+	done, ok := c.Add(tone)
+	return done, key, ok && done.Legal()
+}
+
+// typedRun：pos（或 pos 是緊接著的空白時它前面）那一串使用者打的英數 [a, b)（全形時是全形）。
 func (s *Session) typedRun(pos int) (a, b int, ok bool) {
 	key := func(at int) rune {
 		if at < 0 || at >= len(s.syls) || !s.literals[at] {
@@ -326,11 +343,7 @@ func (s *Session) typedRun(pos int) (a, b int, ok bool) {
 	for alnum(b) {
 		b++
 	}
-	letter := false
-	for at := a; at < b; at++ {
-		letter = letter || key(at) > '9'
-	}
-	return a, b, b-a >= 2 && letter
+	return a, b, true
 }
 
 func (s *Session) spaceAt(at int) bool {
@@ -353,7 +366,7 @@ func (s *Session) mixedLiteralText(text string) string {
 	return text
 }
 
-// selectFlip 照 f 換掉組字區 [f.start, f.end)：前段照字面，後段的音節鎖定成選的字（char 空字串時原樣留下注音），原按鍵記在音節上，
+// selectFlip 照 f 換掉組字區 [f.start, f.end)：前段照字面，後段的音節鎖定成選的字（char 空字串時原樣留下注音；syl 空字串時只有前段），原按鍵記在音節上，
 // 選了字的記成神經判過的，再按 ↓ 翻得回去。改的是按鍵怎麼切，不只是選字：換完其餘的字照常重排（選了 5萬 之後 快錢 → 塊錢）。
 func (s *Session) selectFlip(f flipPick) bool {
 	s.cand = nil
@@ -368,13 +381,15 @@ func (s *Session) selectFlip(f flipPick) bool {
 	}
 	s.insertMixedPrefix(f.prefix, false, true)
 	pos := s.cursor
-	if f.char == "" {
+	switch {
+	case f.syl == "":
+	case f.char == "":
 		s.insertSyllableLiteral(baseComposer(f.syl), f.syl)
 		if s.mixedKeys == nil {
 			s.mixedKeys = map[int]string{}
 		}
 		s.mixedKeys[pos] = f.keys
-	} else {
+	default:
 		s.insertMixedReading(f.syl, f.keys)
 		s.locks[pos] = decode.Lock{Word: f.char, Len: 1}
 		s.markJudged(pos, f.prefix)

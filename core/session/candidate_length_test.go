@@ -12,8 +12,8 @@ import (
 	"github.com/0c-biggo/0c-ime/core/zhuyin"
 )
 
-// P8：↓ 一律先開游標旁那一個字，Tab 換更長（到最長再回到單字），每份清單只列那個詞長的候選，
-// ↓／↑ 在同一份清單裡頭尾繞圈（取代官方「先開現有分詞」與 #161 的詞＋單字混合清單）。
+// ↓ 照畫面上的切法開游標旁的詞或字，Tab 在詞和字之間換；每份清單只列那個詞長的候選，
+// ↓／↑ 在同一份清單裡頭尾繞圈（取代官方 #161 的詞＋單字混合清單）。
 
 // shiwuSession 是「如果事物」：ㄕˋ 有十個單字，超過一頁。
 func shiwuSession() *Session {
@@ -58,19 +58,20 @@ func allItems(s *Session) []proto.CandidateItem {
 	return items
 }
 
-// 後方模式開游標後面的字，前方模式（與後方模式在句尾）開游標前面的字；Tab 以同一側為錨點換成較長的詞，
-// 沒有那種詞長的跳過，到最長再回到單字。
-func TestDownOpensCaretCharacterThenTabLengthens(t *testing.T) {
+// 後方模式看游標後面的字，前方模式（與後方模式在句尾）看游標前面的字：是詞靠游標的那一端就開整個詞，在詞中間只開那個字；
+// Tab 在詞和那個字之間換。
+func TestDownOpensCaretWordThenTabToCharacter(t *testing.T) {
 	for _, tc := range []struct {
-		name   string
-		before bool
-		at     int
-		single int
-		char   string
+		name          string
+		before        bool
+		at            int
+		first, second [2]int // 範圍：起點、長度
 	}{
-		{"後方模式", false, 2, 2, "事"},
-		{"前方模式", true, 4, 3, "物"},
-		{"後方模式在句尾", false, 4, 3, "物"}, // 句尾改用前方的錨點（candidateBefore）
+		{"後方模式詞首", false, 2, [2]int{2, 2}, [2]int{2, 1}},
+		{"前方模式詞尾", true, 4, [2]int{2, 2}, [2]int{3, 1}},
+		{"後方模式在句尾", false, 4, [2]int{2, 2}, [2]int{3, 1}}, // 句尾改用前方的錨點（candidateBefore）
+		{"後方模式詞中", false, 3, [2]int{3, 1}, [2]int{2, 2}},
+		{"前方模式詞中", true, 3, [2]int{2, 1}, [2]int{2, 2}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := shiwuSession()
@@ -78,27 +79,30 @@ func TestDownOpensCaretCharacterThenTabLengthens(t *testing.T) {
 			typeRuguoShiwu(t, s)
 			s.Handle(proto.Request{Type: proto.Cursor, To: tc.at})
 			snap := key(s, proto.KeyDown)
-			cursorRange(t, snap, tc.single, 1)
-			if want := "修改「" + tc.char + "」 · Tab 切換詞長"; snap.Candidates.Title != want {
+			cursorRange(t, snap, tc.first[0], tc.first[1])
+			first := allItems(s)
+			if want := "修改「" + first[0].Text + "」 · Tab 切換詞長"; snap.Candidates.Title != want {
 				t.Fatalf("title %q, want %q", snap.Candidates.Title, want)
 			}
-			singles := allItems(s)
+			snap = key(s, proto.KeyTab)
+			cursorRange(t, snap, tc.second[0], tc.second[1])
+			words, singles := first, allItems(s)
+			if tc.first[1] == 1 {
+				words, singles = singles, words
+			}
+			// 詞的清單只有這個詞長的詞，不接單字；單字清單最後是注音。
+			if got := texts(words); !slices.Equal(got, []string{"事物", "事務", "飾物"}) {
+				t.Fatalf("words only: %v", got)
+			}
 			if last := singles[len(singles)-1].Text; !strings.HasPrefix(last, "ㄕ") && !strings.HasPrefix(last, "ㄨ") {
 				t.Fatalf("raw zhuyin must stay last: %q", last)
 			}
-			// Tab 換到兩個字：清單只有這個詞長的詞，不接單字。
-			snap = key(s, proto.KeyTab)
-			cursorRange(t, snap, 2, 2)
-			if got := texts(allItems(s)); !slices.Equal(got, []string{"事物", "事務", "飾物"}) {
-				t.Fatalf("words only: %v", got)
-			}
-			// 沒有更長的詞：再按 Tab 回到單字，清單跟第一次一樣。
-			cursorRange(t, key(s, proto.KeyTab), tc.single, 1)
-			if again := allItems(s); !slices.Equal(again, singles) {
-				t.Fatalf("Tab back must reopen the same singles\nfirst %+v\nagain %+v", singles, again)
+			cursorRange(t, key(s, proto.KeyTab), tc.first[0], tc.first[1])
+			if again := allItems(s); !slices.Equal(again, first) {
+				t.Fatalf("Tab back must reopen the same list\nfirst %+v\nagain %+v", first, again)
 			}
 			if snap := s.snapshot(); snap.Text() != "如果事物" || snap.Commit != "" {
-				t.Fatal("switching lengths must not change the composition")
+				t.Fatal("switching lists must not change the composition")
 			}
 		})
 	}
@@ -108,16 +112,16 @@ func TestDownOpensCaretCharacterThenTabLengthens(t *testing.T) {
 func TestDownUpWrapWithinOneLength(t *testing.T) {
 	s := shiwuSession()
 	typeRuguoShiwu(t, s)
-	s.Handle(proto.Request{Type: proto.Cursor, To: 2})
+	s.Handle(proto.Request{Type: proto.Cursor, To: 3})
 	key(s, proto.KeyDown)
 	n := len(s.cand.items)
 	snap := key(s, proto.KeyUp)
-	cursorRange(t, snap, 2, 1)
+	cursorRange(t, snap, 3, 1)
 	if s.cand.cursor != n-1 {
 		t.Fatalf("↑ at the first item must wrap to the last: %d of %d", s.cand.cursor, n)
 	}
 	snap = key(s, proto.KeyDown)
-	cursorRange(t, snap, 2, 1)
+	cursorRange(t, snap, 3, 1)
 	if s.cand.cursor != 0 {
 		t.Fatalf("↓ at the last item must wrap to the first: %d", s.cand.cursor)
 	}
@@ -131,7 +135,7 @@ func TestDownUpWrapWithinOneLength(t *testing.T) {
 	}
 }
 
-// 選單字只換掉那個字，Tab 之後選詞換整個詞；兩種都手選鎖定。
+// 選詞換整個詞，Tab 之後選單字只換掉那個字；兩種都手選鎖定。
 func TestDownSelection(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
@@ -139,8 +143,8 @@ func TestDownSelection(t *testing.T) {
 		text        string
 		lock, lockN int
 	}{
-		{"選單字", []string{"3"}, "如果", 2, 1},
-		{"Tab 之後選詞", []string{proto.KeyTab, "2"}, "如果事務", 2, 2},
+		{"Tab 之後選單字", []string{proto.KeyTab, "3"}, "如果", 2, 1},
+		{"選詞", []string{"2"}, "如果事務", 2, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := shiwuSession()
@@ -168,7 +172,8 @@ func TestDownSingleSelectionLearnsTheCharacter(t *testing.T) {
 	s := shiwuSession()
 	typeRuguoShiwu(t, s)
 	s.Handle(proto.Request{Type: proto.Cursor, To: 2})
-	snap := cursorChoose(t, s, key(s, proto.KeyDown), "試")
+	key(s, proto.KeyDown)
+	snap := cursorChoose(t, s, key(s, proto.KeyTab), "試")
 	if !strings.HasPrefix(snap.Text(), "如果試") {
 		t.Fatalf("%q", snap.Text())
 	}
@@ -185,7 +190,7 @@ func TestDownAdvanceAfterSingle(t *testing.T) {
 		before     bool
 		at, cursor int
 	}{
-		{"後方模式", false, 2, 3},
+		{"後方模式", false, 3, 4},
 		{"前方模式", true, 3, 4},
 		{"前方模式句尾", true, 4, 4},
 	} {
@@ -208,11 +213,11 @@ func TestDownAdvanceAfterSingle(t *testing.T) {
 func TestDownEndAndRawZhuyin(t *testing.T) {
 	s := shiwuSession()
 	typeRuguoShiwu(t, s)
-	s.Handle(proto.Request{Type: proto.Cursor, To: 2})
+	s.Handle(proto.Request{Type: proto.Cursor, To: 3})
 	key(s, proto.KeyDown)
 	snap := key(s, proto.KeyEnd)
-	cursorRange(t, snap, 2, 1)
-	if c := snap.Candidates; c.Page != c.Pages-1 || c.Items[c.Highlight].Text != "ㄕˋ" {
+	cursorRange(t, snap, 3, 1)
+	if c := snap.Candidates; c.Page != c.Pages-1 || c.Items[c.Highlight].Text != "ㄨˋ" {
 		t.Fatalf("end: %+v", c)
 	}
 	if snap = key(s, proto.KeyHome); snap.Candidates.Page != 0 || snap.Candidates.Highlight != 0 {
@@ -220,7 +225,7 @@ func TestDownEndAndRawZhuyin(t *testing.T) {
 	}
 	key(s, proto.KeyEnd)
 	snap = key(s, proto.KeyEnter)
-	if got := snap.Text(); !strings.HasPrefix(got, "如果ㄕˋ") || len([]rune(got)) != 5 {
+	if got := []rune(snap.Text()); len(got) != 5 || string(got[3:]) != "ㄨˋ" {
 		t.Fatalf("raw zhuyin must replace only the caret character: %q", got)
 	}
 }
@@ -281,8 +286,9 @@ func TestDownListsShownCharacterFirst(t *testing.T) {
 	}
 }
 
-// 畫面上的字不是詞（說不上 的「說不」）時補在第一個；我｜說不上 ↓ 修改「說」、Tab「說不」、Tab「說不上」、Tab 回到「說」。
-func TestDownTabWalksSubspansOfShownWord(t *testing.T) {
+// 我｜說不上 ↓ 開整個詞「說不上」、Tab「說」、Tab 回到「說不上」。畫面上的字不是詞（說不上 的「說不」）時補在第一個，
+// 選了畫面不變、不鎖定。
+func TestDownTabWordAndShownSubspan(t *testing.T) {
 	lex, sys := lexicon.NewMem(), lm.NewMem()
 	for _, e := range []struct{ word, reading string }{
 		{"我", "ㄨㄛˇ"}, {"說", "ㄕㄨㄛ"}, {"縮", "ㄕㄨㄛ"}, {"不", "ㄅㄨˋ"}, {"部", "ㄅㄨˋ"}, {"上", "ㄕㄤˋ"},
@@ -303,7 +309,7 @@ func TestDownTabWalksSubspansOfShownWord(t *testing.T) {
 	for _, want := range []struct {
 		length int
 		first  string
-	}{{1, "說"}, {2, "說不"}, {3, "說不上"}, {1, "說"}} {
+	}{{3, "說不上"}, {1, "說"}, {3, "說不上"}} {
 		var snap proto.Snapshot
 		if s.cand == nil {
 			snap = key(s, proto.KeyDown)
@@ -315,7 +321,11 @@ func TestDownTabWalksSubspansOfShownWord(t *testing.T) {
 			t.Fatalf("修改 %d 個字的第一個 %q，要 %q：%v", want.length, got, want.first, texts(snap.Candidates.Items))
 		}
 	}
-	key(s, proto.KeyTab)
+	key(s, proto.KeyEscape)
+	snap := s.Handle(proto.Request{Type: proto.Candidates, Length: 2})
+	if got := snap.Candidates.Items[0].Text; got != "說不" {
+		t.Fatalf("修改「說不」的第一個 %q", got)
+	}
 	if snap := key(s, proto.KeyEnter); snap.Text() != "我說不上" || len(s.locks) != 0 {
 		t.Fatalf("選「說不」畫面不變、不是詞不鎖定：%q %v", snap.Text(), s.locks)
 	}

@@ -223,26 +223,30 @@ func TestFuzzySameSurfaceBelongsToExact(t *testing.T) {
 	}
 }
 
-// 第一頁保留固定位置給近音；原音候選保持次序；原樣注音仍在最後。
+// 第一頁保留固定位置給近音（一頁 9 個或 10 個都是最後 3 格）；原音候選保持次序；原樣注音仍在最後。
 func TestFuzzyFirstPageEntryAndRawLast(t *testing.T) {
 	var extra []word
 	for i := range 25 {
 		extra = append(extra, word{string(rune(0x4E00 + 100 + i)), "ㄗ", 1e-4 * float64(i+1)})
 		extra = append(extra, word{string(rune(0x4E00 + 200 + i)), "ㄓ", 1e-4 * float64(i+1)})
 	}
-	s := fuzzySession(allPairs(), extra...)
-	fzType(s, "ㄗ")
-	s.Handle(proto.Request{Type: proto.Cursor, To: 0})
-	first := s.Handle(proto.Request{Type: proto.Candidates, Length: 1}).Candidates
-	if first == nil || len(first.Items) != perPage {
-		t.Fatalf("第一頁：%+v", first)
-	}
-	// M0 凍結：第一頁尾端 3 個位置保留給近音；其餘位置是原音候選。
-	for i, it := range first.Items {
-		if near := it.Note != ""; near != (i >= perPage-3) {
-			t.Errorf("第 %d 項 %+v：近音只應占第一頁最後 3 個位置", i+1, it)
+	for _, page := range []int{9, 10} {
+		s := fuzzySession(allPairs(), extra...)
+		s.InputStyle.CandidatePageSize = page
+		fzType(s, "ㄗ")
+		s.Handle(proto.Request{Type: proto.Cursor, To: 0})
+		first := s.Handle(proto.Request{Type: proto.Candidates, Length: 1}).Candidates
+		if first == nil || len(first.Items) != page {
+			t.Fatalf("第一頁：%+v", first)
+		}
+		for i, it := range first.Items {
+			if near := it.Note != ""; near != (i >= page-3) {
+				t.Errorf("一頁 %d 個的第 %d 項 %+v：近音只應占第一頁最後 3 個位置", page, i+1, it)
+			}
 		}
 	}
+	s := fuzzySession(allPairs(), extra...)
+	fzType(s, "ㄗ")
 	all := listCandidates(s, 0, 1)
 	if last := all[len(all)-1]; last.Text != "ㄗ" || last.Note != "" {
 		t.Errorf("原樣注音應在最後：%+v", last)
@@ -255,29 +259,18 @@ func TestFuzzyFirstPageEntryAndRawLast(t *testing.T) {
 	}
 }
 
-// F28：開候選、翻頁、切換詞長、取消；取消不換首選、不丟組字。
+// F28：開候選、取消；取消不換首選、不丟組字。
 func TestFuzzyCandidateNavigationAndCancel(t *testing.T) {
 	s := fuzzySession(allPairs())
 	before := fzType(s, "ㄗ ㄕˋ")
 	s.Handle(proto.Request{Type: proto.Cursor, To: 0})
-	snap := s.Handle(proto.Request{Type: proto.Candidates, Length: 1})
-	if snap.Candidates == nil {
-		t.Fatal("沒有開候選")
+	// 長度 2 只有近音（知識）也開得了。
+	snap := s.Handle(proto.Request{Type: proto.Candidates, Length: 2})
+	if snap.Candidates == nil || snap.Candidates.Length != 2 {
+		t.Fatalf("沒有開詞長 2 的候選：%+v", snap.Candidates)
 	}
-	// Tab 循環詞長：長度 2 只有近音（知識）也要能進入。
-	two := false
-	for range 3 {
-		snap = key(s, proto.KeyTab)
-		if snap.Candidates != nil && snap.Candidates.Length == 2 {
-			two = true
-			if _, ok := find(snap.Candidates.Items, "知識"); !ok {
-				t.Errorf("詞長 2 第一頁應有近音 知識：%+v", snap.Candidates.Items)
-			}
-			break
-		}
-	}
-	if !two {
-		t.Error("Tab 沒有循環到只有近音的詞長")
+	if _, ok := find(snap.Candidates.Items, "知識"); !ok {
+		t.Errorf("詞長 2 第一頁應有近音 知識：%+v", snap.Candidates.Items)
 	}
 	snap = key(s, proto.KeyEscape)
 	if snap.Candidates != nil || snap.Text() != before.Text() {

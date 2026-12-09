@@ -156,11 +156,8 @@ func TestCandidateStartsAtCurrentSegmentRatherThanUnrelatedLongWord(t *testing.T
 	if c = key(s, proto.KeyUp).Candidates; c == nil || c.Length != 1 {
 		t.Fatalf("↑ 不換詞長：%+v", c)
 	}
-	if a := key(s, proto.KeyTab); a.Candidates == nil || a.Candidates.Length != 2 || a.Commit != "" {
-		t.Fatal("較長詞用 Tab 選", a)
-	}
 	if a := key(s, proto.KeyTab); a.Candidates == nil || a.Candidates.Length != 1 || a.Commit != "" {
-		t.Fatal(a)
+		t.Fatal("畫面切法以外的長詞不湊，Tab 不動", a)
 	}
 }
 
