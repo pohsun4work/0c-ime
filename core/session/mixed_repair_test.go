@@ -88,9 +88,9 @@ func TestMixedTypoKeys(t *testing.T) {
 	}
 }
 
-func TestMixedConfusableInitials(t *testing.T) {
+func TestMixedInitialsLikeAsus(t *testing.T) {
 	for _, tc := range []struct{ keys, want string }{
-		{"gjn ", "蘇"}, {"tkh4", "測"}, {"bkx4", "樂"}, {"5yj3", "5組"}, {"yj5 ", "豬"},
+		{"gjn ", "蘇"}, {"tkh4", "測"}, {"bkx4", "b樂"}, {"5yj3", "5組"}, {"yj5 ", "豬"},
 	} {
 		if got := repairCommit(repairSession(), tc.keys); got != tc.want {
 			t.Errorf("%q 送出 %q，要 %q", tc.keys, got, tc.want)

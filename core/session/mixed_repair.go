@@ -21,17 +21,6 @@ func keysAdjacent(a, b rune) bool {
 	return ar >= 0 && br >= 0 && max(ar, br)-min(ar, br) <= 1 && max(ac, bc)-min(ac, bc) <= 1
 }
 
-var confusableInitials = [...]string{"5y", "th", "gn", "sxb"}
-
-func keysConfusable(a, b rune) bool {
-	for _, g := range confusableInitials {
-		if strings.ContainsRune(g, a) && strings.ContainsRune(g, b) {
-			return true
-		}
-	}
-	return false
-}
-
 var keysBelowDigit = map[byte]string{'1': "q", '2': "qw", '5': "rt"}
 
 var digitWordReadings = map[zhuyin.Syllable]bool{
@@ -98,7 +87,7 @@ func (r syllableRepair) kept() string {
 
 // scanSyllableRepair 從 raw 的結尾往前收一個音節，遇到收不進來的鍵就停（cut）：
 //   - 同一個注音重複按當成一次，相不相鄰都算（冗餘音；KeepRedundantKeys 時不合）。
-//   - 聲母：從留下的（最後按的）聲母往前，3×3 相鄰或容易混淆的丟掉，可以連著丟；遇到其他的停。
+//   - 聲母：從留下的（最後按的）聲母往前，3×3 相鄰的丟掉，可以連著丟；遇到不相鄰的停。
 //     數字鍵聲母（ㄅ1 ㄉ2 ㄓ5）緊接著聲母時停，數字留數字（1qu0␣ 是 1篇）；中間隔著介音、韻母的照字母算（5jiy6 是 昨）。
 //   - 介音、韻母：聲母後面緊接著按了同一格的另一個鍵時，後按的算（sju3 是 你、g8k4 是 設）；後按的是 ㄦ 時不算。
 //     打在聲母前面的不算：英文字尾的母音鍵（hello824 的 o、ok2k7 的 o）不拿來修正。
@@ -127,7 +116,7 @@ func (s *Session) scanSyllableRepair(raw string, strict bool) syllableRepair {
 			case strings.ContainsRune("125", k) && s.keyIsInitial(rune(raw[i+1])):
 				r.digitKept = true
 				return r
-			case !keysAdjacent(k, r.keys[cl]) && !keysConfusable(k, r.keys[cl]):
+			case !keysAdjacent(k, r.keys[cl]):
 				r.nonAdjacent = true
 				return r
 			case strict:
