@@ -717,6 +717,7 @@ type mixedToneAction struct {
 	syls []zhuyin.Syllable
 	// plain：mixedToneSyllable 的前段直接照字面插入，結尾的併入符號不另外分開（見 insertMixedPrefix）
 	plain  bool
+	fixed  bool            // 不問神經、不回頭比
 	choice int             // mixedToneKeep：以這個 choice 顯示的注音留下
 	mark   zhuyinKeyOrigin // mixedToneKeep：留下後記的來源；0 不記
 }
@@ -816,6 +817,13 @@ func (s *Session) decideMixedTone(raw, key string, sym rune) mixedToneAction {
 		}
 		if digitsRun(raw) {
 			return literal // 整串上排數字鍵 4 個以上照數字（2104）
+		}
+	}
+	if s.mixed.choice == 0 {
+		if at, done, ok := s.digitSlip(raw, key, sym); ok {
+			act := mixedSyllable(at, done)
+			act.fixed = true
+			return act
 		}
 	}
 	if key == " " && s.mixed.choice != 2 {

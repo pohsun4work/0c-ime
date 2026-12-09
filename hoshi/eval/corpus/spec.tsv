@@ -42,12 +42,33 @@ typo-06	sujm3	女	P6
 typo-07	g8k4	設	P6：韻母後按的蓋掉前面的
 typo-08	cip3	很	P6
 typo-09	asu3	a你	照官方（不是華碩的 as以）
-typo-10	1qu0␣	1篇	P6：數字一律留數字
-typo-11	2wk4	2特	P6
+typo-10	1qu0␣	1篇	P11：字表裡的留數字
+typo-11	2wk4	特	P11：數字接正下方聲母丟數字
 typo-12	kg6	什	保留官方：按鍵順序打錯
 typo-13	/uw6	停	保留官方
 typo-14	5jiy6	昨	P6
 typo-15	gjn␣	蘇	P6
+typo-16	bkx4	樂	P11：容易混淆的聲母不相鄰也取代
+typo-17	tkh4	測	P11
+typo-18	5yj3	5組	P11：5 在前照數字
+typo-19	yj5␣	豬	P11
+typo-20	2wu,␣	貼	P11
+typo-21	1qu/␣	乒	P11
+typo-22	5tk4	撤	P11
+typo-23	5ru/4	競	P11
+typo-24	1qu04	1片	P11：字表
+typo-25	2wl4	2套	P11：字表
+typo-26	2wl3	討	P11
+typo-27	2wu0␣	2天	P11：字表
+typo-28	2wu06	田	P11
+typo-29	5t;3	5場	P11：字表
+typo-30	5t;6	長	P11：場 只算 ㄔㄤˇ
+typo-31	5t/6	5成	P11：字表
+typo-32	1qu␣	1批	P11：字表
+typo-33	5wu/6	5停	P11：不是正下方
+typo-34	2d04	2看	P11
+typo-35	2e93	2改	P11；華碩 改
+typo-36	12wk4	12特	P11：前面緊接數字不丟
 tab-01	ul4m/4␣png␣a87	要用␣png␣嗎	P6：字典收的縮寫照英文，空白照打；官方 png 是 pig
 tab-02	png{Tab}␣	身	P6：Tab 換成修正讀音 ㄕㄣ
 tab-03	ssl{Tab}␣	孬	P6：Tab 換成合併冗餘音的 ㄋㄠ

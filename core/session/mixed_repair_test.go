@@ -20,6 +20,9 @@ func repairSession() *Session {
 		{"很", "ㄏㄣˇ"}, {"篇", "ㄆㄧㄢ"}, {"昨", "ㄗㄨㄛˊ"}, {"蘇", "ㄙㄨ"}, {"以", "ㄧˇ"}, {"時", "ㄕˊ"},
 		{"跑", "ㄆㄠˇ"}, {"傻", "ㄕㄚˇ"}, {"廣", "ㄍㄨㄤˇ"}, {"塞", "ㄙㄟ"}, {"正", "ㄓㄥˋ"}, {"婚", "ㄏㄨㄣ"},
 		{"溫", "ㄨㄣ"}, {"驗", "ㄧㄢˋ"}, {"電", "ㄉㄧㄢˋ"}, {"深", "ㄕㄣ"}, {"年", "ㄋㄧㄢˊ"}, {"爸", "ㄅㄚˋ"},
+		{"特", "ㄊㄜˋ"}, {"套", "ㄊㄠˋ"}, {"討", "ㄊㄠˇ"}, {"貼", "ㄊㄧㄝ"}, {"乒", "ㄆㄧㄥ"}, {"撤", "ㄔㄜˋ"},
+		{"競", "ㄐㄧㄥˋ"}, {"片", "ㄆㄧㄢˋ"}, {"長", "ㄔㄤˊ"}, {"場", "ㄔㄤˇ"}, {"成", "ㄔㄥˊ"}, {"田", "ㄊㄧㄢˊ"},
+		{"批", "ㄆㄧ"}, {"看", "ㄎㄢˋ"}, {"樂", "ㄌㄜˋ"}, {"測", "ㄘㄜˋ"}, {"組", "ㄗㄨˇ"}, {"豬", "ㄓㄨ"}, {"改", "ㄍㄞˇ"},
 	} {
 		lex.Add(lexicon.Entry{Surface: e.w, Reading: zhuyin.ParseReading(e.r), PRW: 1})
 		sys.SetUni(e.w, 1e-3)
@@ -78,6 +81,30 @@ func TestMixedTypoKeys(t *testing.T) {
 		{"1qu0 ", "1篇"},
 		{"xwu/6", "x停"}, {"cgk6", "c什"}, // 不相鄰的聲母只有一個字母時，後段照順序打也切
 		{"asu3", "a你"}, // 英文字搶後面的字母照官方
+	} {
+		if got := repairCommit(repairSession(), tc.keys); got != tc.want {
+			t.Errorf("%q 送出 %q，要 %q", tc.keys, got, tc.want)
+		}
+	}
+}
+
+func TestMixedConfusableInitials(t *testing.T) {
+	for _, tc := range []struct{ keys, want string }{
+		{"gjn ", "蘇"}, {"tkh4", "測"}, {"bkx4", "樂"}, {"5yj3", "5組"}, {"yj5 ", "豬"},
+	} {
+		if got := repairCommit(repairSession(), tc.keys); got != tc.want {
+			t.Errorf("%q 送出 %q，要 %q", tc.keys, got, tc.want)
+		}
+	}
+}
+
+func TestMixedDigitSlip(t *testing.T) {
+	for _, tc := range []struct{ keys, want string }{
+		{"2wk4", "特"}, {"2wu, ", "貼"}, {"1qu/ ", "乒"}, {"5tk4", "撤"}, {"5ru/4", "競"},
+		{"1qu04", "1片"}, {"1qu0 ", "1篇"}, {"2wl4", "2套"}, {"2wl3", "討"}, {"2wu0 ", "2天"}, {"2wu06", "田"},
+		{"5t;3", "5場"}, {"5t;6", "長"}, {"5t/6", "5成"}, {"1qu ", "1批"},
+		{"5wu/6", "5停"}, {"2d04", "2看"}, {"2e93", "2改"},
+		{"12wk4", "12特"}, {"ji32wk4", "我特"}, {"ji32wl4", "我2套"}, {"hello2wk4", "hello特"},
 	} {
 		if got := repairCommit(repairSession(), tc.keys); got != tc.want {
 			t.Errorf("%q 送出 %q，要 %q", tc.keys, got, tc.want)
