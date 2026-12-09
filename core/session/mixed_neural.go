@@ -229,8 +229,9 @@ func (s *Session) revisitMixed() {
 		if left < mixedNeuralMin {
 			return
 		}
-		started := time.Now()
+		started, busy := time.Now(), s.mixedBusy
 		sp, ok := s.revisitBetter(v, left)
+		s.mixedBusy = busy // 回頭比超過期限只放棄這一次，不停後面的鍵（長句後面的決定才問得到）
 		if ok {
 			s.mixedRevisits = slices.Delete(s.mixedRevisits, i, i+1)
 			s.replaceMixed(v, sp)
@@ -253,13 +254,26 @@ func (s *Session) grownSince(checked int) bool {
 	return false
 }
 
-// revisitBetter 帶著後文比 v 一次（算一次 seen），回傳贏過畫面上的樣子的切法。
+// revisitBetter 帶著後文比 v 一次（算一次 seen），回傳贏過畫面上的樣子的切法。畫面上的樣子和其他切法的代表都接上每一種
+// 後文（followVariants），各取最高分再比：換回數字時後面的字跟著重選（之碎 換回 5 時後文是 歲）
 func (s *Session) revisitBetter(v *mixedRevisit, left time.Duration) (mixedSplit, bool) {
 	started := time.Now()
 	v.seen, v.checked = v.seen+1, len(s.syls)
-	follow := s.spanText(v.end(), s.cursor-v.end())
-	texts := []string{s.spanText(v.start, len(v.syls)) + follow}
+	follows := s.followVariants(v.end())
+	var texts []string
 	var owners []int
+	add := func(owner int, head string) {
+		for _, f := range follows {
+			if t := head + f; s.Rerank.FitsText(t) && !slices.Contains(texts, t) && len(texts) < rerank.MaxTexts {
+				texts = append(texts, t)
+				owners = append(owners, owner)
+			}
+		}
+	}
+	add(v.shown, s.spanText(v.start, len(v.syls)))
+	if len(texts) == 0 {
+		return mixedSplit{}, false
+	}
 	for i, sp := range v.splits {
 		if i == v.shown || v.heads[i] < 0 {
 			continue
@@ -268,21 +282,28 @@ func (s *Session) revisitBetter(v *mixedRevisit, left time.Duration) (mixedSplit
 		if sp.literal && v.key == " " {
 			t += " " // 空白被當一聲用掉的英文換回來時，空白還回來（go up and down）
 		}
-		if t += follow; s.Rerank.FitsText(t) && !slices.Contains(texts, t) {
-			texts = append(texts, t)
-			owners = append(owners, i)
-		}
+		add(i, t)
 	}
-	if len(texts) < 2 {
+	if owners[len(owners)-1] == v.shown {
 		return mixedSplit{}, false
 	}
 	scores, err := s.scoreTexts(texts, v.start, left-time.Since(started))
 	if err != nil {
 		return mixedSplit{}, false
 	}
-	best, bestScore := -1, scores[0]+mixedNeuralMargin
-	for j, i := range owners {
-		if score := scores[j+1] - repairPenalty(v.splits[i], v.splits[v.shown]); score > bestScore {
+	top := map[int]float64{}
+	for j, o := range owners {
+		if x, ok := top[o]; !ok || scores[j] > x {
+			top[o] = scores[j]
+		}
+	}
+	best, bestScore := -1, top[v.shown]+mixedNeuralMargin
+	for i := range v.splits {
+		x, ok := top[i]
+		if !ok || i == v.shown {
+			continue
+		}
+		if score := x - repairPenalty(v.splits[i], v.splits[v.shown]); score > bestScore {
 			best, bestScore = i, score
 		}
 	}
@@ -290,6 +311,40 @@ func (s *Session) revisitBetter(v *mixedRevisit, left time.Duration) (mixedSplit
 		return mixedSplit{}, false
 	}
 	return v.splits[best], true
+}
+
+const mixedRevisitFollowNBest = 2
+
+// followVariants：回頭比 at 之後的後文：畫面上的樣子，加上開頭到第一個照字面的字之前那段不看前面重新選字的前
+// mixedRevisitFollowNBest 名（後面照畫面）
+func (s *Session) followVariants(at int) []string {
+	out := []string{s.spanText(at, s.cursor-at)}
+	end := at
+	for end < s.cursor && !s.literals[end] {
+		end++
+	}
+	if end == at || s.lockedIn(at, end) {
+		return out
+	}
+	dec := &decode.Decoder{Lex: s.model.Source(), Score: s.model}
+	rows, _ := dec.NBest(input.Exact{}.Expand(s.syls[at:end]), nil, false, mixedRevisitFollowNBest)
+	rest := s.spanText(end, s.cursor-end)
+	for _, h := range rows {
+		if t := h.Text + rest; !slices.Contains(out, t) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// lockedIn：組字區 [begin, end) 有手選過的字
+func (s *Session) lockedIn(begin, end int) bool {
+	for start, lock := range s.locks {
+		if start < end && begin < start+lock.Len {
+			return true
+		}
+	}
+	return false
 }
 
 // keepRevisit 記下新的決定；超過 mixedRevisitSlots 個時放掉最有把握（gap 最大）的。
@@ -326,15 +381,7 @@ func (s *Session) revisitLive(v *mixedRevisit) bool {
 
 // revisitValid：游標在組字區最後、那次插入的字沒被刪改、沒有手選過。
 func (s *Session) revisitValid(v *mixedRevisit) bool {
-	if s.cursor != len(s.syls) || v.end() > s.cursor || !slices.Equal(s.syls[v.start:v.end()], v.syls) {
-		return false
-	}
-	for start, lock := range s.locks {
-		if start < v.end() && v.start < start+lock.Len {
-			return false
-		}
-	}
-	return true
+	return s.cursor == len(s.syls) && v.end() <= s.cursor && slices.Equal(s.syls[v.start:v.end()], v.syls) && !s.lockedIn(v.start, v.end())
 }
 
 // replaceMixed 把組字區 [v.start, v.end()) 換成切法 sp，後面的字不動（後面等著的決定跟著移），游標回到最後；

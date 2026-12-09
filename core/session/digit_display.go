@@ -48,6 +48,21 @@ func (s *Session) digitsSpace() mixedToneAction {
 	return mixedToneAction{kind: mixedToneSpaceAsTyped}
 }
 
+// digitSpaceRevisit：digitsSpace 組成中文的（10␣ 班）當下不問神經，記下照原按鍵加空白（10␣）的另一種切法，
+// 之後打的字帶著後文回頭比（規格「數字」：後面有字就整段一起看，5␣zp␣5j/␣ 是 5 分鐘）
+func (s *Session) digitSpaceRevisit(act mixedToneAction) *mixedRevisit {
+	if s.Rerank.Texts == nil || act.kind != mixedToneSyllable {
+		return nil
+	}
+	raw := s.mixed.raw
+	splits := []mixedSplit{{literal: true, rows: []decode.Hypothesis{{Text: raw}}}, {syls: act.syls}}
+	s.fillSplitTexts(splits, raw)
+	if len(splits[0].rows) == 0 || len(splits[1].rows) == 0 {
+		return nil
+	}
+	return &mixedRevisit{raw: raw, key: " ", splits: splits, heads: []int{0, 0}, shown: 1}
+}
+
 // digitsRun：聲調鍵收尾只有數字鍵的待定按鍵時，整串上排數字鍵 4 個以上（2104、1204）照數字。
 // 第一個字打了聲調的（504 戰 後面接 0）在打到第 4 鍵時由 reviseDigitRun 決定。
 func digitsRun(raw string) bool {
@@ -67,27 +82,47 @@ func (s *Session) reviseDigitRun(k string) {
 		start--
 	}
 	keys := s.originalMixedKeys(start, s.cursor-start)
-	if start == s.cursor || len(keys)+len(s.mixed.raw)+1 != 4 || start > 0 && s.literals[start-1] && asciiAlnum(string(s.syls[start-1])) ||
-		s.digitRunReadsAsChinese(start, keys, s.mixed.raw+k) {
+	if start == s.cursor || len(keys)+len(s.mixed.raw)+1 != 4 || start > 0 && s.literals[start-1] && asciiAlnum(string(s.syls[start-1])) {
 		return
 	}
-	undo := &digitRunUndo{start: start, syls: slices.Clone(s.syls[start:s.cursor])}
+	run := &digitRunUndo{start: start, syls: slices.Clone(s.syls[start:s.cursor])}
 	for at := start; at < s.cursor; at++ {
-		undo.keys = append(undo.keys, s.mixedKeys[at])
+		run.keys = append(run.keys, s.mixedKeys[at])
+	}
+	if chinese, word := s.digitRunReadsAsChinese(start, keys, s.mixed.raw+k); chinese {
+		if word {
+			s.digitHeld = run
+		}
+		return
 	}
 	for s.cursor > start {
 		s.eraseBeforeCursor()
 	}
 	s.insertMixedLiteral(keys, false, false)
 	s.refresh()
-	s.digitUndo = undo
+	s.digitUndo = run
 }
 
-// digitRunUndo 記下 reviseDigitRun 改回數字的字（組字位置、音節、各自的原按鍵）。
+// digitRunUndo 記下 reviseDigitRun 改回數字或照字留著的字
 type digitRunUndo struct {
 	start int
 	syls  []zhuyin.Syllable
 	keys  []string
+}
+
+// releaseDigitHeld：reviseDigitRun 照字留著、是因為跟後面的數字組得成詞（56 直＋10 是 值班）；那串數字最後照數字送出
+// （可是要5610元 的 10 接 m 組不成 班），照字的理由不在了，整串改回數字（不是 直10元）
+func (s *Session) releaseDigitHeld(text string) {
+	h := s.digitHeld
+	if h == nil || text == "" || text[0] < '0' || text[0] > '9' || s.cursor != h.start+len(h.syls) ||
+		!slices.Equal(s.syls[h.start:s.cursor], h.syls) || s.lockedIn(h.start, s.cursor) {
+		return
+	}
+	s.digitHeld = nil
+	for s.cursor > h.start {
+		s.eraseBeforeCursor()
+	}
+	s.insertMixedLiteral(strings.Join(h.keys, ""), false, false)
 }
 
 // restoreDigitRun：reviseDigitRun 改回數字之後，接著打的不是數字鍵、而且讓待定的數字跟它照順序組字時（284 大＋2 打到第 4 鍵改成 2842，
@@ -127,23 +162,17 @@ func asciiAlnum(text string) bool {
 // tonedDigitWord：at 是只用數字鍵、以聲調鍵結尾打出的字（54 至、184 爸），沒有手選過。
 func (s *Session) tonedDigitWord(at int) bool {
 	keys := s.mixedKeys[at]
-	if s.literals[at] || len(keys) < 2 || !digitKeys(keys) || !strings.ContainsAny(keys[len(keys)-1:], "3467") {
-		return false
-	}
-	for start, lock := range s.locks {
-		if start <= at && at < start+lock.Len {
-			return false
-		}
-	}
-	return true
+	return !s.literals[at] && len(keys) >= 2 && digitKeys(keys) && strings.ContainsAny(keys[len(keys)-1:], "3467") && !s.lockedIn(at, at+1)
 }
 
 // digitRunReadsAsChinese：[start, cursor) 的字接著 pending 照字。有前文時神經比照字與整串照數字（keys＋pending）
 // 哪個更像前文後面會接的（我明天值班、我爸爸）：照字的一方是那幾個字接 pending 原樣，或連同 pending 加各個聲調重新選字
 // （56 直＋10 是 值班）。沒有前文、問不到神經時照 digitRunFormsWord（值班、爸爸照字，5040 照數字）。
-func (s *Session) digitRunReadsAsChinese(start int, keys, pending string) bool {
+// word：照字是因為連同 pending 組得成詞（不是那幾個字接 pending 原樣）
+func (s *Session) digitRunReadsAsChinese(start int, keys, pending string) (chinese, word bool) {
 	if strings.TrimSpace(s.neuralContext()+s.spanText(0, start)) == "" || !s.mixedNeuralReady() {
-		return s.digitRunFormsWord(start, pending)
+		chinese = s.digitRunFormsWord(start, pending)
+		return chinese, chinese
 	}
 	texts := []string{keys + pending, s.spanText(start, s.cursor-start) + pending}
 	for _, w := range s.digitRunWords(s.syls[start:s.cursor], pending) {
@@ -153,13 +182,17 @@ func (s *Session) digitRunReadsAsChinese(start int, keys, pending string) bool {
 	}
 	texts = slices.DeleteFunc(texts, func(t string) bool { return !s.Rerank.FitsText(t) })
 	if len(texts) < 2 || texts[0] != keys+pending {
-		return false
+		return false, false
 	}
 	started := time.Now()
 	s.mixedAsked = true
 	scores, err := s.scoreTexts(texts, start, mixedNeuralDeadline-s.mixedSpent)
 	s.mixedSpent += time.Since(started)
-	return err == nil && slices.Max(scores[1:]) > scores[0]
+	if err != nil {
+		return false, false
+	}
+	best := slices.Index(scores, slices.Max(scores))
+	return best > 0, texts[best] != s.spanText(start, s.cursor-start)+pending
 }
 
 // digitRunFormsWord：[start, cursor) 的音節接著一個以 pending 照順序組的注音開頭的音節，是詞庫裡的詞（直＋ㄅㄢ 值班、爸＋ㄅ 爸爸、答＋ㄢ 答案）；
