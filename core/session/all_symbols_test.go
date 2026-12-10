@@ -21,11 +21,19 @@ import (
 // standardPunctKeys 是標準排列有全形標點的按鍵（standardPunct）。
 var standardPunctKeys = []string{"<", ">", "?", ":", "\"", "!", "~", "[", "]", "{", "}", "'", "\\", "(", ")", "&", "^", "_"}
 
+// autoClosed：開括號 text 後面自動補上的閉括號；不是開括號時是空字串
+func autoClosed(text string) string {
+	if isOpenGlyph(text) {
+		return bracketGlyphs[text]
+	}
+	return ""
+}
+
 // fork：沒在組字時也留在組字區（明確打的符號，hoshi_symbols.go），官方是交還應用程式。
 func TestAllSymbolsHalfwidthIdleKeysStayInComposition(t *testing.T) {
 	for _, k := range standardPunctKeys {
 		s := newSession()
-		if snap := key(s, k); !snap.Handled || snap.Commit != "" || snap.Text() != k {
+		if snap := key(s, k); !snap.Handled || snap.Commit != "" || snap.Text() != k+autoClosed(k) {
 			t.Fatalf("沒在組字時 %q 應以半形留在組字區：%+v", k, snap)
 		}
 	}
@@ -35,13 +43,14 @@ func TestAllSymbolsHalfwidthInsideComposition(t *testing.T) {
 	for _, k := range standardPunctKeys {
 		s := newSession()
 		typeSyl(s, "ㄨㄛˇ")
-		if snap := key(s, k); !snap.Handled || snap.Commit != "" || snap.Text() != "我"+k {
+		closed := autoClosed(k)
+		if snap := key(s, k); !snap.Handled || snap.Commit != "" || snap.Text() != "我"+k+closed {
 			t.Fatalf("組字中 %q 應以半形留在組字區：%+v", k, snap)
 		}
-		if snap := typeSyl(s, "ㄒㄧㄤˇ"); snap.Text() != "我"+k+"想" {
+		if snap := typeSyl(s, "ㄒㄧㄤˇ"); snap.Text() != "我"+k+"想"+closed {
 			t.Fatalf("%q 之後應能繼續打字：%+v", k, snap)
 		}
-		if snap := key(s, proto.KeyEnter); snap.Commit != "我"+k+"想" {
+		if snap := key(s, proto.KeyEnter); snap.Commit != "我"+k+"想"+closed {
 			t.Fatalf("Enter 送出 %q：%+v", k, snap)
 		}
 	}
@@ -56,7 +65,7 @@ func TestAllSymbolsHalfwidthInsideComposition(t *testing.T) {
 	s = newSession()
 	typeSyl(s, "ㄨㄛˇ")
 	key(s, "v") // ㄒ
-	if snap := key(s, "["); snap.Text() != "我v[" {
+	if snap := key(s, "["); snap.Text() != "我v[]" {
 		t.Fatalf("未打完的注音照原按鍵留下：%+v", snap)
 	}
 	s = newSession()
@@ -85,7 +94,7 @@ func TestAllSymbolsHalfwidthDownOffersFullWidth(t *testing.T) {
 			}
 		}
 		key(s, "2")
-		if snap := key(s, proto.KeyEnter); snap.Commit != "我"+full {
+		if snap := key(s, proto.KeyEnter); snap.Commit != "我"+full+autoClosed(full) {
 			t.Fatalf("選第二項應換成全形 %q：%+v", full, snap)
 		}
 	}
@@ -95,7 +104,7 @@ func TestAllSymbolsHalfwidthDownOffersFullWidth(t *testing.T) {
 func TestAllSymbolsHalfwidthCtrlTypesFullWidth(t *testing.T) {
 	for _, tc := range ctrlPunctKeys {
 		s := newSession()
-		if snap := key(s, tc.key); !snap.Handled || snap.Text() != tc.want {
+		if snap := key(s, tc.key); !snap.Handled || snap.Text() != tc.want+autoClosed(tc.want) {
 			t.Fatalf("%s 應打全形 %q：%+v", tc.key, tc.want, snap)
 		}
 	}

@@ -49,16 +49,16 @@ func TestRetiredSymbolSettingsDoNotApplyInServer(t *testing.T) {
 			t.Fatalf("health 還回報 %s：%+v", retired, info)
 		}
 	}
-	if info["ctrl_punctuation"] != "true" || info["ctrl_punctuation_keys"] != ",.';?!:()[]" || !strings.Contains(info["idle_keys"], "[") || !strings.Contains(info["idle_keys"], "(") {
+	if info["ctrl_punctuation"] != "true" || info["ctrl_punctuation_keys"] != ",.';?!:()[]{}<>" || !strings.Contains(info["idle_keys"], "[") || !strings.Contains(info["idle_keys"], "(") {
 		t.Fatalf("health：%+v", info)
 	}
 	for _, tc := range []struct {
 		keys []string
 		want string
 	}{
-		{[]string{"[", "_", proto.KeyCtrlComma, "("}, "[_，("},
-		{[]string{proto.KeyCtrlParenLeft}, "（"},
-		{[]string{proto.KeyCtrlBracketLeft}, "【"},
+		{[]string{"[", "_", proto.KeyCtrlComma, "("}, "[_，()]"},
+		{[]string{proto.KeyCtrlParenLeft}, "（）"},
+		{[]string{proto.KeyCtrlBracketLeft}, "「」"},
 		{[]string{"h", "e", "l", "l", "o"}, "hello"},
 	} {
 		id := call(ipc.Envelope{Op: ipc.OpOpen, Version: proto.Version}).Session

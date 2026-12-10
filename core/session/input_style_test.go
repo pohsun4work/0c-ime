@@ -89,10 +89,9 @@ func TestMicrosoftBacktickIsLiteralAndInlineUp(t *testing.T) {
 	}
 }
 
-// fork：半形原字元沒在組字時也留在組字區；全形時照微軟。
 func TestMicrosoftObservedRawPunctuation(t *testing.T) {
-	for _, tc := range []struct{ key, wide string }{
-		{"\\", "＼"}, {"'", "’"}, {"\"", "＂"}, {"<", "＜"}, {">", "＞"}, {"?", "？"},
+	for _, tc := range []struct{ key, zhWide, wide string }{
+		{"\\", "＼", "＼"}, {"'", "’", "’"}, {"\"", "＂", "＂"}, {"<", "《》", "＜"}, {">", "》", "＞"}, {"?", "？", "？"},
 	} {
 		s := fullWidthSession()
 		if a := key(s, tc.key); !a.Handled || a.Commit != "" || a.Text() != tc.key {
@@ -100,7 +99,7 @@ func TestMicrosoftObservedRawPunctuation(t *testing.T) {
 		}
 		key(s, proto.KeyEscape)
 		key(s, proto.KeyShiftSpace)
-		if a := key(s, tc.key); a.Text() != tc.wide || a.Commit != "" {
+		if a := key(s, tc.key); a.Text() != tc.zhWide || a.Commit != "" {
 			t.Fatalf("Chinese fullwidth %q: %+v", tc.key, a)
 		}
 		key(s, proto.KeyEscape)

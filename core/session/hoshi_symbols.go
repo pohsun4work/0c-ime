@@ -2,6 +2,7 @@ package session
 
 import (
 	"slices"
+	"strings"
 	"unicode"
 
 	"github.com/0c-biggo/0c-ime/core/layout"
@@ -32,6 +33,8 @@ func (s *Session) hoshiSymbolKey(k string) bool {
 		return false
 	}
 	switch {
+	case s.fullWidth && fullWidthSymbolKeys[k] != "":
+		s.insertStyleLiteral(fullWidthSymbolKeys[k])
 	case s.fullWidth:
 		s.insertStyleLiteral(s.fullWidthText(k))
 	case k == "`":
@@ -42,15 +45,20 @@ func (s *Session) hoshiSymbolKey(k string) bool {
 	return true
 }
 
-// microsoftBrackets 是微軟新注音 Ctrl+[ ] 打的【】按 ↓ 的清單（2026-10-29 實測，照畫面上的順序；
-// 微軟 Ctrl+] 按數字選到的跟畫面不一致，不照抄）。
-var microsoftBrackets = [][]string{runes("【「『〔︹︻﹁﹃﹝［｢"), runes("】」』〕︺︼﹂﹄﹞］｣")}
+var fullWidthSymbolKeys = map[string]string{"<": "《", ">": "》", "_": "——"}
 
-// literalAlternatives 是組字區裡的符號 current 按 ↓ 的清單，第一項是它自己：【】照微軟，其餘照官方的分組。
+// 前兩組是微軟新注音 Ctrl+[ ] 打的【】按 ↓ 的清單（2026-10-29 實測，照畫面上的順序；微軟 Ctrl+] 按數字選到的跟畫面不一致，不照抄）
+var symbolLists = [][]string{
+	runes("【「『〔︹︻﹁﹃﹝［｢"), runes("】」』〕︺︼﹂﹄﹞］｣"),
+	runes("《〈＜"), runes("》〉＞"),
+	runes("$＄€£¥₩"),
+}
+
+// literalAlternatives 是組字區裡的符號 current 按 ↓ 的清單，第一項是它自己
 func literalAlternatives(current string) []string {
-	for _, group := range microsoftBrackets {
-		if group[0] == current {
-			return slices.Clone(group)
+	for _, list := range symbolLists {
+		if slices.Contains(list, current) {
+			return currentFirst(current, list)
 		}
 	}
 	return symbolAlternatives(current)
@@ -79,3 +87,30 @@ func (s *Session) fullWidthMixedKey(r rune) bool {
 	}
 	return r >= 'A' && r <= 'Z' || s.mixed.raw != "" && r >= '!' && r <= '~'
 }
+
+var symbolNames = func() map[string][]string {
+	out := map[string][]string{}
+	for _, e := range []struct{ symbols, names string }{
+		{"✓ ✔ ☑ ✅", "勾 打勾 勾勾 勾選"},
+		{"✗ ✘ × ☒ ❌", "叉 打叉 叉叉"},
+		{"○ ◎ ● ◯ ⭕", "圈 圈圈 圓圈 圓形"},
+		{"→ ← ↑ ↓ ⇒ ⇐ ↔ ⇔ ↗ ↘ ↖ ↙ ➡", "箭頭 箭號"},
+		{"→ ⇒ ➡", "右箭頭"}, {"← ⇐", "左箭頭"}, {"↑", "上箭頭"}, {"↓", "下箭頭"}, {"↔ ⇔", "雙箭頭"}, {"↗ ↘ ↖ ↙", "斜箭頭"},
+		{"★ ☆ ✦ ✧", "星星 星號 星形"},
+		{"▲ △ ▼ ▽ ▶ ◀", "三角 三角形"},
+		{"■ □ ▪ ▫", "方塊 方形 正方形"},
+		{"◆ ◇", "菱形"},
+		{"♥ ♡ ❤", "愛心 心形"},
+		{"• ‧ · ・", "圓點 黑點 項目符號 間隔號"},
+		{"※", "米字號"}, {"⚠", "注意 警告"},
+		{"° ℃ ℉", "溫度"}, {"℃", "攝氏"}, {"℉", "華氏"},
+		{"±", "加減 正負"}, {"×", "乘號"}, {"÷", "除號"}, {"≠", "不等於"}, {"≈ ≒", "約等於 大約等於"},
+		{"≥", "大於等於"}, {"≤", "小於等於"}, {"∞", "無限大 無限"}, {"√", "根號"}, {"²", "平方"}, {"³", "立方"}, {"‰", "千分比"},
+		{"©", "版權"}, {"®", "註冊"}, {"™", "商標"},
+	} {
+		for _, name := range strings.Fields(e.names) {
+			out[name] = strings.Fields(e.symbols)
+		}
+	}
+	return out
+}()

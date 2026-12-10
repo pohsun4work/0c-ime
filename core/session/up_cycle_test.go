@@ -105,7 +105,7 @@ func TestUpCyclesFullWidthSymbolsOnly(t *testing.T) {
 		want []string
 	}{
 		{"Ctrl+,", []string{"我、", "我﹐", "我､", "我，"}},
-		{"Ctrl+[", []string{"我「", "我『"}},
+		{"Ctrl+[", []string{"我【】", "我『』"}},
 	} {
 		s := newSession()
 		typeSyl(s, "ㄨㄛˇ")

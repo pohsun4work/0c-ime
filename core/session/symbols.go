@@ -1,7 +1,6 @@
 package session
 
 import (
-	"maps"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -63,12 +62,17 @@ func symbolHome(item string) int {
 }
 
 func symbolAlternatives(current string) []string {
-	out := []string{current}
 	if home := symbolHome(current); home >= 0 {
-		for _, item := range symbolGroups[home] {
-			if item != current {
-				out = append(out, item)
-			}
+		return currentFirst(current, symbolGroups[home])
+	}
+	return []string{current}
+}
+
+func currentFirst(current string, list []string) []string {
+	out := []string{current}
+	for _, item := range list {
+		if item != current {
+			out = append(out, item)
 		}
 	}
 	return out
@@ -122,162 +126,10 @@ func (s *Session) insertLiteral(text string) {
 	}
 }
 
-// bracketFamilies 是成對標點（#232）：閉括號鍵、半形的開／閉括號，與 ↓ 換得到的全形開／閉括號（同 symbolGroups 的括號組）。
-// [ ] 與 { } 打出的「」『』同一組，巢狀時一起算層數。
-var bracketFamilies = []struct{ closeKeys, halfOpen, halfClose, fullOpen, fullClose string }{
-	{")", "(", ")", "（〔【〈《［｛", "）〕】〉》］｝"},
-	{"]}", "[{", "]}", "「『﹁﹃“‘", "」』﹂﹄”’"},
-}
-
-// bracketPair 回報全形成對符號 text 屬於 bracketFamilies 的哪一族、是不是前半，與它的另一半（同一位置的那個字）。
-// 半形的 ( ) [ ] { } 不算（#386）：混打的半形括號在英文、程式碼裡，寬度跟另一半各自決定（#232 的 ↓ 第二項
-// 就是用來只換一邊的寬度）；左右同字形的 " ' 分不出前後半，也不算。不是時 ok=false。
-func bracketPair(text string) (family int, opening bool, partner string, ok bool) {
-	if utf8.RuneCountInString(text) != 1 {
-		return 0, false, "", false
-	}
-	for i, f := range bracketFamilies {
-		open, close := []rune(f.fullOpen), []rune(f.fullClose)
-		for j := range open {
-			switch text {
-			case string(open[j]):
-				return i, true, string(close[j]), true
-			case string(close[j]):
-				return i, false, string(open[j]), true
-			}
-		}
-	}
-	return 0, false, "", false
-}
-
-// matchingBracket 找組字區裡跟 pos 那個全形成對符號配對的另一半：前半往右、後半往左，同一族的前後半一起算層數
-// （同 openingBracketHalf，「『 是同一族；半形括號不算，見 bracketPair）。找不到時回 -1；找到的不一定是同一種括號
-// （「今天』），由呼叫的人判斷。
-func (s *Session) matchingBracket(pos int) int {
-	if pos < 0 || pos >= len(s.syls) || !s.literals[pos] {
-		return -1
-	}
-	family, opening, _, ok := bracketPair(string(s.syls[pos]))
-	if !ok {
-		return -1
-	}
-	step := 1
-	if !opening {
-		step = -1
-	}
-	depth := 0
-	for at := pos + step; at >= 0 && at < len(s.syls); at += step {
-		if !s.literals[at] {
-			continue
-		}
-		f, o, _, ok := bracketPair(string(s.syls[at]))
-		if !ok || f != family {
-			continue
-		}
-		if o == opening {
-			depth++
-		} else if depth == 0 {
-			return at
-		} else {
-			depth--
-		}
-	}
-	return -1
-}
-
-// followBracketPair（#386）：組字區 pos 的全形成對符號 old 要換成 text 時，配對的另一半跟著換成 text 的另一半：
-// 「（今天）」的（換成【，）跟著變】；改後半時前半也一樣（對稱）。只在另一半還在組字區、而且還是 old 原本的配對時換
-// （「（今天〕」這種已經不成對的不動）；text 不是同一邊的全形成對符號（換成逗號、半形、前半換成後半）也不動。
-// 位置不變（都是一個字），在選取替換 pos 之前呼叫，畫面上已顯示的路徑一起改，選取的 keepLiteralEdit 照它保留其他字。
-func (s *Session) followBracketPair(pos int, old, text string) {
-	_, opening, partner, ok := bracketPair(old)
-	_, newOpening, newPartner, newOK := bracketPair(text)
-	if !ok || !newOK || opening != newOpening || old == text {
-		return
-	}
-	at := s.matchingBracket(pos)
-	if at < 0 || string(s.syls[at]) != partner {
-		return
-	}
-	// 外殼會淺複製整個 session 試查候選（copy_session_test.go）：音節、路徑與按鍵表都另開新的，不原地改。
-	s.syls = slices.Clone(s.syls)
-	s.syls[at] = zhuyin.Syllable(newPartner)
-	s.path = slices.Clone(s.path)
-	for i, g := range s.path {
-		if g.Start == at && g.End == at+1 {
-			s.path[i].Word = newPartner
-		}
-	}
-	// 混打配對出的括號記著半形（↓ 第二項，#232）：換成別的括號後那已不是它的半形，拿掉。
-	if _, ok := s.literalKeys[at]; ok {
-		s.literalKeys = maps.Clone(s.literalKeys)
-		delete(s.literalKeys, at)
-	}
-}
-
-// openingBracketHalf（#232）：中英混打打閉括號鍵 k 時，往左找組字區內最近、還沒配對的同組開括號，回報它是不是半形。
-// 混打的標點寬度看前文（緊接在照字面英數後面是半形），開括號與閉括號前文不同時會打出「我（DNS)」「DNS(我）」，
-// 所以閉括號改跟著開括號。核心不讀游標前已送出的文字（document_context.go），開括號已經送出、或沒開混打時回 ok=false，照舊。
-func (s *Session) openingBracketHalf(k string) (half, ok bool) {
-	if !s.mixedInput() || len(k) != 1 {
-		return false, false
-	}
-	for _, f := range bracketFamilies {
-		if !strings.Contains(f.closeKeys, k) {
-			continue
-		}
-		depth := 0
-		for at := s.cursor - 1; at >= 0; at-- {
-			if !s.literals[at] {
-				continue
-			}
-			t := string(s.syls[at])
-			if utf8.RuneCountInString(t) != 1 {
-				continue
-			}
-			switch {
-			case strings.Contains(f.halfClose+f.fullClose, t):
-				depth++
-			case strings.Contains(f.halfOpen+f.fullOpen, t):
-				if depth == 0 {
-					return strings.Contains(f.halfOpen, t), true
-				}
-				depth--
-			}
-		}
-	}
-	return false, false
-}
-
-// insertPairedBracket（#232）：混打的閉括號鍵 k 跟著組字區裡配對的開括號用同一種寬度；找不到開括號時回 false，照舊。
-// 另一種寬度記在 literalKeys，↓ 第二項換得回來：半形 ) ] } 不在任何符號組裡（symbolGroups），全形的組裡也沒有半形，
-// 不記的話選錯寬度就換不回來（比照 #190 的「，」記 <）。
-func (s *Session) insertPairedBracket(k string) bool {
-	half, ok := s.openingBracketHalf(k)
-	if !ok {
-		return false
-	}
-	full, ok := layout.Standard.Punct([]rune(k)[0])
-	if !ok {
-		return false
-	}
-	if half {
-		s.insertMixedLiteral(k, false, false)
-		s.setLiteralKey(s.cursor-1, full)
-	} else {
-		s.insertLiteral(full)
-		s.setLiteralKey(s.cursor-1, k)
-	}
-	return true
-}
-
 // insertPunctKey 在游標處插入排列有全形標點的鍵 k：照鍵帽打半形（fork 寫死，#282；Shift＋- 是 _、Shift＋, 是 <、
-// [ 是 [），↓ 第二項是這一鍵原本的全形標點；全形時（Shift＋空白）打全形。閉括號跟著組字區裡配對的開括號
-// （#232，insertPairedBracket）。全形標點用 Ctrl＋標點（ctrlPunct）。
+// [ 是 [），↓ 第二項是這一鍵原本的全形標點；全形時（Shift＋空白）打全形。
+// 全形標點用 Ctrl＋標點（ctrlPunct）。
 func (s *Session) insertPunctKey(k string) {
-	if s.insertPairedBracket(k) {
-		return
-	}
 	if s.fullWidth {
 		s.insertLiteral(s.fullWidthText(k))
 		return
@@ -353,8 +205,9 @@ func (s *Session) selectLiteral(id int) bool {
 		s.cand = nil
 		return true
 	}
+	done := func() {}
 	if length == 1 && !c.pending && c.syllable == nil && s.literals[start] {
-		s.followBracketPair(start, string(s.syls[start]), text) // #386：成對符號的另一半跟著換
+		done = s.replaceBracket(start, text)
 	}
 	// 換掉已組好的字（吃 ↓ 選回原按鍵 t␣、ㄏ ↓ 換成 ㄏˋ）時，其他字照畫面保留（#303）；打字中途插入的符號照舊。
 	var shown []decode.Seg
@@ -372,6 +225,7 @@ func (s *Session) selectLiteral(id int) bool {
 		s.insertLiteral(text)
 	}
 	s.keepLiteralEdit(shown, start, start+length)
+	done()
 	s.cand = nil
 	return true
 }
@@ -434,30 +288,32 @@ func (s *Session) decodeWithLiterals() []decode.Seg {
 }
 
 func (s *Session) suggestAfterLiteral() *suggest.Suggestion {
-	start := 0
+	start, end := 0, s.typedEnd()
 	for pos := range s.literals {
-		start = max(start, pos+1)
+		if pos < end {
+			start = max(start, pos+1)
+		}
 	}
 	s.configureDocumentContext(start)
-	s.configureCorrections(start, len(s.syls), true)
-	s.dec.CorrectionUsage = s.model.CorrectionUsage(s.syls[start:])
-	if start == 0 {
+	s.configureCorrections(start, end, true)
+	s.dec.CorrectionUsage = s.model.CorrectionUsage(s.syls[start:end])
+	if start == 0 && end == len(s.syls) {
 		return suggest.ForWithLocks(s.dec, s.lattice(), s.path, s.locks, s.Opt.Suggest)
 	}
 	var path []decode.Seg
 	for _, seg := range s.path {
-		if seg.Start >= start {
+		if seg.Start >= start && seg.End <= end {
 			seg.Start, seg.End = seg.Start-start, seg.End-start
 			path = append(path, seg)
 		}
 	}
 	locks := map[int]decode.Lock{}
 	for at, lock := range s.locks {
-		if at >= start {
+		if at >= start && at < end {
 			locks[at-start] = lock
 		}
 	}
-	g := suggest.ForWithLocks(s.dec, s.lattice()[start:], path, locks, s.Opt.Suggest)
+	g := suggest.ForWithLocks(s.dec, s.lattice()[start:end], path, locks, s.Opt.Suggest)
 	if g != nil {
 		g.Start += start
 	}

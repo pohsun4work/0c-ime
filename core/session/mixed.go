@@ -562,7 +562,7 @@ func (s *Session) mixedRight() bool {
 		return false
 	}
 	if p.choice == 1 && p.accepted == "" {
-		return s.cursor == len(s.syls)
+		return s.atEnd()
 	}
 	s.settleTokenAn()
 	s.pickKeys()
@@ -782,9 +782,9 @@ func (s *Session) finishMixedTone(key string) bool {
 	if judged {
 		s.markJudged(s.cursor-added, raw[:act.at])
 	}
-	if visit != nil && added > 0 && s.cursor == len(s.syls) {
+	if visit != nil && added > 0 && s.atEnd() {
 		v := *visit // spaceMemo 留著的那份不跟著改
-		v.start, v.syls, v.checked = s.cursor-added, slices.Clone(s.syls[s.cursor-added:]), len(s.syls)
+		v.start, v.syls, v.checked = s.cursor-added, slices.Clone(s.syls[s.cursor-added:s.cursor]), s.typedEnd()
 		s.keepRevisit(&v)
 	}
 	return true

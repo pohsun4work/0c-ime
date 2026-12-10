@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -116,6 +117,12 @@ func microsoftDiffers(c microsoftCase) string {
 		return "混打：微軟沒有中英混打"
 	case c.block == "en-half" && strings.HasPrefix(c.keys, "C+") && c.text != "":
 		return "英文模式的 Ctrl＋標點照官方交給應用程式"
+	case strings.HasPrefix(c.block, "zh") && slices.ContainsFunc(tokens, func(t string) bool { return strings.ContainsAny(t, "[]<>") && strings.HasPrefix(t, "C+") }):
+		return "Ctrl+[ ] 打「」、Ctrl+Shift+, . 打《》"
+	case c.block == "zh-full" && slices.ContainsFunc(tokens, func(t string) bool { return t == "<" || t == ">" || t == "_" }):
+		return "全形時單獨打的 < > _ 是《》——"
+	case strings.HasPrefix(c.block, "zh") && slices.ContainsFunc(tokens, func(t string) bool { return t == "[" || t == "(" || t == "{" }):
+		return "打開括號自動補上閉括號"
 	}
 	return ""
 }

@@ -3,3 +3,7 @@
 id	keys	want	note
 fw-01	{ShiftSpace}hello␣	ｈｅｌｌｏ　	P4
 fw-02	{ShiftSpace}gmail.com	ｇｍａｉｌ．ｃｏｍ	P4
+fw-03	{ShiftSpace}<	《》	P14：全形的 Shift+, 是《（微軟 ＜）
+fw-04	{ShiftSpace}_	——	P14：全形的 Shift+- 是 ——（微軟 ＿）
+fw-05	{ShiftSpace}{	｛｝	P14
+fw-06	{ShiftSpace}^	︿	P14

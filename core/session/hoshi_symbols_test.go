@@ -4,7 +4,10 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/0c-biggo/0c-ime/core/lexicon"
+	"github.com/0c-biggo/0c-ime/core/lm"
 	"github.com/0c-biggo/0c-ime/core/proto"
+	"github.com/0c-biggo/0c-ime/core/zhuyin"
 )
 
 func candTexts(snap proto.Snapshot) []string {
@@ -18,24 +21,45 @@ func candTexts(snap proto.Snapshot) []string {
 	return out
 }
 
-// Ctrl+[ ↓ 照微軟的括號順序；數字鍵照畫面順序選。
 func TestCtrlBracketFollowsMicrosoft(t *testing.T) {
 	s := hoshiSymbolSession()
-	if snap := key(s, proto.KeyCtrlBracketLeft); !snap.Handled || snap.Text() != "【" {
+	if snap := key(s, proto.KeyCtrlBracketLeft); !snap.Handled || snap.Text() != "「」" || snap.Cursor.Rune != 1 {
 		t.Fatalf("Ctrl+[：%+v", snap)
 	}
 	snap := key(s, proto.KeyDown)
-	if got := candTexts(snap); !slices.Equal(got, []string{"【", "「", "『", "〔", "︹", "︻", "﹁", "﹃", "﹝", "［", "｢"}[:len(got)]) || len(got) < 5 {
+	if got := candTexts(snap); !slices.Equal(got, []string{"「", "【", "『", "〔", "︹", "︻", "﹁", "﹃", "﹝", "［", "｢"}[:len(got)]) || len(got) < 5 {
 		t.Fatalf("Ctrl+[ ↓：%v", got)
 	}
-	if snap = key(s, "2"); snap.Text() != "「" || snap.Candidates != nil {
+	if snap = key(s, "2"); snap.Text() != "【】" || snap.Candidates != nil {
 		t.Fatalf("↓ 2：%+v", snap)
 	}
-	if snap = key(s, proto.KeyCtrlBracketRight); snap.Text() != "「】" {
-		t.Fatalf("Ctrl+]：%+v", snap)
+	if snap = key(s, proto.KeyCtrlBracketRight); snap.Text() != "【】" || snap.Cursor.Rune != 2 {
+		t.Fatalf("Ctrl+] 跳過補上的 】：%+v", snap)
 	}
 	if got := candTexts(key(s, proto.KeyDown)); len(got) < 2 || got[0] != "】" || got[1] != "」" {
-		t.Fatalf("Ctrl+] ↓：%v", got)
+		t.Fatalf("】 ↓：%v", got)
+	}
+	s = hoshiSymbolSession()
+	if snap := key(s, proto.KeyCtrlBraceLeft); snap.Text() != "【】" {
+		t.Fatalf("Ctrl+Shift+[：%+v", snap)
+	}
+	if got := candTexts(key(s, proto.KeyDown)); !slices.Equal(got, []string{"【", "「", "『", "〔", "︹", "︻", "﹁", "﹃", "﹝", "［", "｢"}[:len(got)]) || len(got) < 5 {
+		t.Fatalf("Ctrl+Shift+[ ↓：%v", got)
+	}
+	s = hoshiSymbolSession()
+	if snap := key(s, proto.KeyCtrlLess); snap.Text() != "《》" {
+		t.Fatalf("Ctrl+Shift+,：%+v", snap)
+	}
+	if got := candTexts(key(s, proto.KeyDown)); !slices.Equal(got, []string{"《", "〈", "＜"}) {
+		t.Fatalf("Ctrl+Shift+, ↓：%v", got)
+	}
+}
+
+func TestDollarDownListsCurrencies(t *testing.T) {
+	s := newSession()
+	key(s, "$")
+	if got := candTexts(key(s, proto.KeyDown)); !slices.Equal(got, []string{"$", "＄", "€", "£", "¥", "₩"}) {
+		t.Fatalf("$ ↓：%v", got)
 	}
 }
 
@@ -43,7 +67,7 @@ func TestCtrlBracketFollowsMicrosoft(t *testing.T) {
 func TestBracketHalfwidthThenCorner(t *testing.T) {
 	s := hoshiSymbolSession()
 	typeSyl(s, "ㄨㄛˇ")
-	if snap := key(s, "["); snap.Text() != "我[" {
+	if snap := key(s, "["); snap.Text() != "我[]" {
 		t.Fatalf("[：%+v", snap)
 	}
 	if got := candTexts(key(s, proto.KeyDown)); len(got) < 2 || got[0] != "[" || got[1] != "「" {
@@ -71,10 +95,10 @@ func TestBacktickIsLiteral(t *testing.T) {
 func TestExplicitSymbolsStayInComposition(t *testing.T) {
 	for _, k := range []string{"$", "@", "[", "<", "?", "`", "\\"} {
 		s := hoshiSymbolSession()
-		if snap := key(s, k); !snap.Handled || snap.Commit != "" || snap.Text() != k {
+		if snap := key(s, k); !snap.Handled || snap.Commit != "" || snap.Text() != k+autoClosed(k) {
 			t.Errorf("%q：%+v", k, snap)
 		}
-		if snap := key(s, proto.KeyEnter); snap.Commit != k {
+		if snap := key(s, proto.KeyEnter); snap.Commit != k+autoClosed(k) {
 			t.Errorf("%q Enter：%+v", k, snap)
 		}
 	}
@@ -121,5 +145,35 @@ func TestFullWidthMixedInput(t *testing.T) {
 		if snap := key(s, proto.KeyEnter); snap.Commit != tc.want {
 			t.Errorf("全形 %q：%+v", tc.keys, snap)
 		}
+	}
+}
+
+func TestSymbolNameDownListsSymbols(t *testing.T) {
+	s := newSession()
+	lex := s.model.Lex.(*lexicon.Mem)
+	for _, e := range []struct{ w, r string }{{"箭頭", "ㄐㄧㄢˋ ㄊㄡˊ"}, {"劍頭", "ㄐㄧㄢˋ ㄊㄡˊ"}, {"夠", "ㄍㄡˋ"}, {"勾", "ㄍㄡ"}} {
+		lex.Add(lexicon.Entry{Surface: e.w, Reading: zhuyin.ParseReading(e.r), PRW: 1})
+	}
+	s.model.LM.(*lm.Mem).SetUni("箭頭", 0.01)
+	s.model.LM.(*lm.Mem).SetUni("夠", 0.01)
+	typeSyl(s, "ㄐㄧㄢˋ")
+	typeSyl(s, "ㄊㄡˊ")
+	got := candTexts(key(s, proto.KeyDown))
+	if !slices.Equal(got, []string{"箭頭", "→", "←", "↑", "↓", "⇒", "⇐", "↔", "⇔", "↗"}) {
+		t.Fatalf("箭頭 ↓：%v", got)
+	}
+	if snap := pickText(t, s, "⇒"); snap.Text() != "⇒" || snap.Cursor.Rune != 1 {
+		t.Fatalf("選 ⇒：%+v", snap)
+	}
+	if snap := key(s, proto.KeyEnter); snap.Commit != "⇒" {
+		t.Fatalf("送出：%+v", snap)
+	}
+	if s.model.Store.Total != 0 {
+		t.Fatal("選符號不學詞")
+	}
+	s.model.Store.Total = 0
+	typeSyl(s, "ㄍㄡˋ")
+	if got := candTexts(key(s, proto.KeyDown)); slices.Contains(got, "✓") {
+		t.Fatalf("夠 不是名稱：%v", got)
 	}
 }

@@ -44,6 +44,7 @@ type candState struct {
 	english       bool             // 英文模式的自動補字候選
 	mixed         bool             // 尚未定案的中英按鍵候選，保留原始按鍵
 	keyLiterals   map[int]string   // candidate index → original physical keys for a phonetic span
+	symbols       map[int]bool     // 符號名稱列出的符號（symbolNames）
 	mixedChars    map[int]string   // 中英按鍵候選裡的中文字（#146）：candidate index → 字，讀音是 mixedSyl
 	mixedAt       int              // mixedChars 的按鍵從待定按鍵的這個位置起，前段照字面
 	mixedSyl      zhuyin.Syllable  // mixedChars 的讀音
@@ -149,6 +150,8 @@ type Session struct {
 	toneKeyDone           string              // 上一鍵用這個聲調鍵打完一個字：緊接著再按同一個鍵是連按（#321）
 	untonedRun            *untonedRun         // 聲調選填時這一串連續打的注音鍵（#150），認「我的詞彙」的英文詞
 	literalKeys           map[int]string      // 照字面留下的符號位置 → 原按鍵，↓ 第二項可選回（#135 聲調符號、#190 混打的「，」「。」）
+	brackets              map[int]bracketTag  // 成對括號的位置 → 打它的鍵
+	justClosed            bool                // 上一鍵剛自動補上閉括號
 	retypeLiteral         bool                // 上一鍵剛把沒有字的音節原樣留下：緊接著的同類介音／韻母是在改它（#85）
 	// DocumentContextOff 由宿主依使用者設定：外殼送來的前文確認一律忽略，不以前文選字。
 	DocumentContextOff bool
@@ -278,6 +281,12 @@ func (s *Session) Handle(r proto.Request) proto.Snapshot {
 	}
 	if r.Type != proto.Backspace && !(r.Type == proto.Key && r.Key == proto.KeyBackspace) {
 		s.paletteUndo = nil
+	}
+	if r.Type != proto.Context && r.Type != proto.Display {
+		if r.Type == proto.Backspace || r.Type == proto.Key && r.Key == proto.KeyBackspace && s.cand == nil && s.mark == nil {
+			s.dropAutoClose()
+		}
+		s.justClosed = false
 	}
 	if r.Type != proto.Key && r.Type != proto.Context && r.Type != proto.Display {
 		s.pendingToneKey = nil // 按鍵由 key 自己取出；其他操作之後的空白不再換成聲調符號（#135）
@@ -497,6 +506,13 @@ func (s *Session) setMode(english, restore bool, stash *pendingStash) {
 func (s *Session) EnglishMode() bool { return s.english }
 
 func (s *Session) key(k string) (handled bool, commit string) {
+	if key, open, ok := s.bracketKeyOf(k); ok && !s.english && s.cand == nil {
+		return s.bracketKey(k, key, open)
+	}
+	return s.plainKey(k)
+}
+
+func (s *Session) plainKey(k string) (handled bool, commit string) {
 	if s.paletteUndo != nil && k != proto.KeyBackspace {
 		s.paletteUndo = nil
 	}
@@ -989,6 +1005,7 @@ func (s *Session) eraseBeforeCursor() {
 func (s *Session) shiftLocks(at, delta int) {
 	s.shiftMixedKeys(at, delta)
 	s.literalKeys = shiftKeys(s.literalKeys, at, delta)
+	s.brackets = shiftKeys(s.brackets, at, delta)
 	s.spatial = shiftKeys(s.spatial, at, delta)
 	s.shiftMixedOrigins(at, delta)
 	s.shiftLiterals(at, delta)
@@ -1136,7 +1153,7 @@ func (s *Session) refresh() {
 		s.nearReading = false
 	}
 	s.sug = nil
-	if !s.english && s.mixed.raw == "" && s.cursor == len(s.syls) && s.comp.Empty() && s.cand == nil && !s.autoFuzzed() {
+	if !s.english && s.mixed.raw == "" && s.atEnd() && s.comp.Empty() && s.cand == nil && !s.autoFuzzed() {
 		// refresh 每鍵最多跑三次；輸入沒變就沿用上次的建議。
 		key := s.sugKey()
 		if key == s.sugPrevKey && !s.noCaches {
@@ -1215,7 +1232,7 @@ func (s *Session) openCandidates(length int) {
 	pos := min(s.cursor, len(s.syls)-1)
 	if before {
 		pos = max(0, s.cursor-1)
-		if !symbol && s.cursor == len(s.syls) && s.spaceAt(pos) && s.alnumLiteralAt(pos-1) {
+		if !symbol && s.atEnd() && s.spaceAt(pos) && s.alnumLiteralAt(pos-1) {
 			pos--
 		}
 	}
@@ -1346,8 +1363,15 @@ func (s *Session) openLiteralAt(pos int) {
 		s.cand.keyLiterals = map[int]string{1: keys}
 		return
 	}
-	alternatives := literalAlternatives(text.String())
-	s.openSymbols(s.literalKeyAlternatives(alternatives, start, end-start), start, end-start, false)
+	items := s.literalKeyAlternatives(literalAlternatives(text.String()), start, end-start)
+	if _, half := bracketGlyphs[text.String()]; half && len(items) > 1 && text.Len() == 1 {
+		for _, alt := range literalAlternatives(items[1])[1:] {
+			if !slices.Contains(items, alt) {
+				items = append(items, alt)
+			}
+		}
+	}
+	s.openSymbols(items, start, end-start, false)
 }
 
 // stepCandidate 是候選開著時的 j（d=-1）／k（d=1）：游標放到前一個／後一個 caretUnit 靠「修改字詞的位置」的那一側，再照 ↓ 開窗
@@ -1386,7 +1410,7 @@ func (s *Session) canStepCandidate() bool {
 // 照字面只能選最後一個字，Tab 與上下鍵也換不到較長的詞；打完一句回頭改最後一個詞很常見，
 // 所以這時改用前方模式的錨點，選結束在游標的詞。方向記在候選裡，換詞長時維持同一個錨點。
 func (s *Session) candidateBefore() bool {
-	return s.CandidateBeforeCursor || s.cursor >= len(s.syls)
+	return s.CandidateBeforeCursor || s.atEnd()
 }
 
 // openAnchored 保留查詢方向；切換詞長時不把前方模式的尾端當成詞首。每份清單只列這個詞長的候選
@@ -1464,7 +1488,8 @@ func (s *Session) openAt(pos, length int) bool {
 	// 畫面上的字不是詞（說不上 的「說不」）也補在第一個；這個詞長沒有原音的詞時，只在畫面上同一個詞裡才補（開模糊音不改原音候選）。
 	exact := len(items) > 0 && (matched == nil || slices.Contains(matched, ""))
 	added := false // 補上的不是詞（說不）：選了照畫面不動，不鎖也不學
-	if shown, inWord, ok := s.shownWord(pos, length); ok && (exact || inWord) {
+	shown, inWord, shownOK := s.shownWord(pos, length)
+	if shownOK && (exact || inWord) {
 		items, matched, added = shownFirst(items, matched, shown, s.syls[pos:pos+length])
 	}
 	if len(items) == 0 && length > 1 {
@@ -1477,6 +1502,14 @@ func (s *Session) openAt(pos, length int) bool {
 		}
 	}
 	head := min(1, len(items))
+	symbols := map[int]bool{}
+	if shownOK && head == 1 && items[0].Entry.Surface == shown {
+		for _, sym := range symbolNames[shown] {
+			symbols[head] = true
+			insertRaw(head, sym)
+			head++
+		}
+	}
 	keyLiterals, flipAt := map[int]string{}, map[int]flipPick{}
 	if added {
 		flipAt[0] = flipPick{keep: true}
@@ -1495,7 +1528,7 @@ func (s *Session) openAt(pos, length int) bool {
 		keyLiterals[len(items)] = keys
 		insertRaw(len(items), keys)
 	}
-	s.cand = &candState{start: pos, length: length, items: items, raw: length == 1, matched: matched, keyLiterals: keyLiterals, flips: flipAt}
+	s.cand = &candState{start: pos, length: length, items: items, raw: length == 1, matched: matched, keyLiterals: keyLiterals, flips: flipAt, symbols: symbols}
 	s.cand.labels = s.candidateLabels(s.cand)
 	s.labelSpatial(pos)
 	return true
@@ -1604,7 +1637,7 @@ func (s *Session) selectCandidate(id int) bool {
 	if s.cand.mixed {
 		return s.selectMixed(id)
 	}
-	if s.cand.literal || s.cand.keyLiterals[id] != "" || s.cand.rawZhuyin(id) {
+	if s.cand.literal || s.cand.keyLiterals[id] != "" || s.cand.rawZhuyin(id) || s.cand.symbols[id] {
 		return s.selectLiteral(id)
 	}
 	start, length := s.cand.start, s.cand.length
@@ -1703,9 +1736,11 @@ func (s *Session) accept() bool {
 			return false
 		}
 	}
-	s.syls = append(s.syls, g.Syls...)
-	s.locks[g.Start] = decode.Lock{Word: g.Word, Len: len(s.syls) - g.Start, Completion: true}
-	s.cursor = len(s.syls)
+	s.cursor = s.typedEnd()
+	for _, syl := range g.Syls {
+		s.insert(syl)
+	}
+	s.locks[g.Start] = decode.Lock{Word: g.Word, Len: s.cursor - g.Start, Completion: true}
 	return true
 }
 
@@ -1800,6 +1835,7 @@ func (s *Session) reset() {
 	s.mixedRevisits = nil
 	s.digitUndo, s.digitHeld = nil, nil
 	s.pendingToneKey, s.literalKeys = nil, nil
+	s.brackets, s.justClosed = nil, false
 	s.toneKeyDone = ""
 	s.clearDocumentContext()
 	s.digitLeft = false
@@ -1884,7 +1920,8 @@ func (s *Session) snapshot() proto.Snapshot {
 	snap.Cursor.UTF16 = len(utf16.Encode(runes[:snap.Cursor.Rune]))
 	// 小視窗的 Tab 提示是按了之後組字區結尾變成的樣子（另 → 另外、png → ㄕㄣ），SuggestionEdit 是被換掉的範圍。
 	// 前方可能含多字元原樣注音，不能直接把音節位置當顯示字元位置，一律從結尾往回算。
-	tail := func(n int, text string) { snap.SetSuggestion(len(runes)-n, n, text) }
+	closes := len(s.syls) - s.typedEnd()
+	tail := func(n int, text string) { snap.SetSuggestion(len(runes)-closes-n, n, text) }
 	if g := s.sug; g != nil {
 		tail(len([]rune(g.Word))-len([]rune(g.Rest)), g.Word)
 	}

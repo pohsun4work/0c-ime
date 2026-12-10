@@ -16,7 +16,7 @@ mix-11	npm␣	npm␣	P5；官方 ㄙㄩㄣ（規格寫「npm」，後面的空�
 mix-12	cpu␣	cpu␣	P5；官方 ㄏㄧㄣ（規格寫「cpu」，後面的空白照打）
 mix-13	nm{Enter}	nm	P5；官方送出 ㄙㄩ
 mix-14	url␣	url␣	P12：縮寫清單蓋過排正；官方 交
-mix-15	e(	e(	P5；官方 ㄍ（
+mix-15	e(	e()	P5；官方 ㄍ（；P14 起自動補閉括號
 mix-16	e{KP2}e	e2e	P5；官方 ㄍ2e
 mix-17	go␣up␣and␣down	go␣up␣and␣down	P7：看後面打的英文換回英數，up␣ 用掉的空白要還回來（華碩打到 an 換回 up）；官方 go␣音and␣down
 mix-18	ru038t6	檢查	同步 0.2.17：數字鍵韻母在中文後面比聲母早按，排正和照數字給上下文選；官方 0.2.14 檢8持
@@ -87,12 +87,12 @@ tab-15	GT1030{Enter}	GT版ㄢ	P7.5：Enter 照畫面；官方 GT1030（#241）
 tab-16	GT1030{Right}{Enter}	GT1030	P7.5：→ 選原按鍵，型號的 0 連前面的字改回原按鍵
 tab-17	xu/4{Right}	另	同步 0.2.17：→ 不收補全，補全只用 Tab；官方 0.2.15 起 另外
 sym-01	<	<	P4：Shift+, 打半形
-sym-02	[	[	P4；官方預設「
+sym-02	[	[]	P4；官方預設「；P14 起自動補閉括號
 sym-03	]	]	P4；官方預設」
-sym-04	ji3[{Down}{pick:「}	我「	P4：↓ 第二個是「
-sym-05	{Ctrl+[}	【	P4；官方沒反應
-sym-06	{Ctrl+]}	】	P4；官方沒反應
-sym-07	{Ctrl+[}{Down}2	「	P4：照畫面順序選
+sym-04	ji3[{Down}{pick:「}	我「」	P4：↓ 第二個是「；P14：補上的閉括號跟著換
+sym-05	{Ctrl+[}	「」	P14；官方沒反應
+sym-06	{Ctrl+]}	」	P14；官方沒反應
+sym-07	{Ctrl+[}{Down}2	【】	P14：照畫面順序選，補上的閉括號跟著換
 sym-08	`	`	P4：不做微軟的前導鍵
 sym-09	=	=	P11：不開 Emoji
 sym-10	ji3$wu0␣	我$天	P4；官方 我$wu0␣
@@ -159,7 +159,7 @@ num-40	5040	5040	P9；官方 戰0
 num-41	304	304	P9
 num-42	{KP2}j04	2萬	P9
 num-43	$2j04	$2萬	P9
-num-44	ji3(10␣	我(班	P9
+num-44	ji3(10␣	我(班)	P9；P14 起自動補閉括號
 num-45	ji3<1j4	我<不	P9
 num-46	ji3#10␣	我#班	P9；官方 我#10␣
 num-47	1.5	1.5	P9：數字寫法
@@ -220,3 +220,22 @@ up-02	w8␣{Up}{Up}{Up}{Up}	他	P13：↑ 只在畫面上的字和 3 個候選�
 up-03	y94{Up}	再	P13
 up-04	cl32{Up}	好ㄉ	P13：游標在注音上 ↑ 不動作
 up-05	ji3<{Up}	我<	P13：游標在半形符號上 ↑ 不動作
+sym-13	{Ctrl+{}	【】	P14；官方沒反應
+sym-14	{Ctrl+}}	】	P14；官方沒反應
+sym-15	{Ctrl+<}	《》	P14；官方沒反應
+sym-16	{Ctrl+<}{Down}{pick:〈}	〈〉	P14：補上的閉括號跟著換
+sym-17	{Ctrl+<}{Down}{pick:＜}	＜	P14：換成不配對的符號，補上的閉括號拿掉
+sym-18	tj␣2l4(y042u/4)	出道(暫定)	P14：閉括號跳過補上的閉括號；神經選 讚定（沒括號的 出道暫定 也是），同音字不算
+sym-19	[{Down}{pick:「}ji3[{Down}{pick:『}cl3]]	「我『好』」	P14：只配同一顆鍵
+sym-20	({Down}{pick:（}ji3[{Down}{pick:「}cl3])	（我「好」）	P14：只配同一顆鍵
+sym-21	f(a[0])	f(a[0])	P14
+sym-22	{Ctrl+[}hk4g4]	「測試」	P14
+sym-23	[hk4g4{Ctrl+]}	[測試]	P14
+sym-24	{Ctrl+[}hk4g4)	「測試)」	P14：配不到照鍵本身
+sym-25	{Ctrl+{}{Down}{pick:『}{Ctrl+}}	『』	P14
+sym-26	[hk4g4]{Home}{Down}{pick:「}	「測試」	P14：半形也跟著換
+sym-27	ji3({Backspace}	我	P14：剛補完退格一起刪
+sym-28	ji3(ji3{Backspace}{Backspace}	我)	P14：打過字再刪只刪開括號
+sym-29	ji3hk4g4{ShiftLeft}{ShiftLeft}(	我(測試)	P14：標示的範圍加括號
+sym-30	ru04w.6{Down}{pick:→}	→	P14：符號名稱的 ↓ 清單
+sym-31	283e.␣{Down}{pick:✓}	✓	P14：符號名稱的 ↓ 清單

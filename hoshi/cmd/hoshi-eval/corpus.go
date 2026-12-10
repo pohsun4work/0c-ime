@@ -51,6 +51,11 @@ func parseKeys(s string) ([]string, error) {
 	var keys []string
 	for s != "" {
 		if s[0] == '{' {
+			if rest, ok := strings.CutPrefix(s, "{"+proto.CtrlPrefix); ok && len(rest) >= 2 && rest[1] == '}' && isNamed(proto.CtrlPrefix+rest[:1]) {
+				keys = append(keys, proto.CtrlPrefix+rest[:1]) // {Ctrl+}} 的鍵名裡有 }
+				s = rest[2:]
+				continue
+			}
 			if name, _, ok := strings.Cut(s[1:], "}"); ok && isNamed(name) {
 				keys = append(keys, name)
 				s = s[len(name)+2:]

@@ -230,7 +230,7 @@ type mixedRevisit struct {
 	shown    int     // 選到的切法
 	gap      float64 // 決定時贏第二名多少；超過 mixedRevisitSlots 個時放掉 gap 最大的（keepRevisit）
 	seen     int     // 之後比過幾次
-	checked  int     // 上次比（或記下）時組字區的音節數
+	checked  int     // 上次比（或記下）時組字區打到的音節數（typedEnd）
 	pending  string  // 上次比時的 pendingFollow
 }
 
@@ -280,7 +280,7 @@ func (s *Session) pendingFollow() string {
 // grownSince：組字區比上次比的時候（checked 格）多了有讀音的字。多出來的全是標點、空白時不算，等下一個字再一起比、不算一次
 // （我要2j04，不是3萬 打到 3萬 才把 斷 改成 2萬：只是晚一個字比，不會少比）；P8 起標點那鍵已經整句重排，不再疊上回頭比。
 func (s *Session) grownSince(checked int) bool {
-	for at := checked; at < len(s.syls); at++ {
+	for end, at := s.typedEnd(), checked; at < end; at++ {
 		if !s.breakAt(at) {
 			return true
 		}
@@ -292,7 +292,7 @@ func (s *Session) grownSince(checked int) bool {
 // 後文（followVariants），各取最高分再比：換回數字時後面的字跟著重選（之碎 換回 5 時後文是 歲）
 func (s *Session) revisitBetter(v *mixedRevisit, left time.Duration) (mixedSplit, bool) {
 	started := time.Now()
-	v.seen, v.checked, v.pending = v.seen+1, len(s.syls), s.pendingFollow()
+	v.seen, v.checked, v.pending = v.seen+1, s.typedEnd(), s.pendingFollow()
 	follows := s.followVariants(v.end())
 	for i := range follows {
 		follows[i] += v.pending
@@ -407,7 +407,7 @@ func (s *Session) revisitAwaits(start int) bool {
 // dropRevisits 放掉組字區多了字、卻已經比滿或失效的決定。
 func (s *Session) dropRevisits() {
 	s.mixedRevisits = slices.DeleteFunc(s.mixedRevisits, func(v *mixedRevisit) bool {
-		return len(s.syls) > v.checked && !s.revisitLive(v)
+		return s.typedEnd() > v.checked && !s.revisitLive(v)
 	})
 }
 
@@ -416,16 +416,16 @@ func (s *Session) revisitLive(v *mixedRevisit) bool {
 	return v.seen < mixedRevisitWindow && s.revisitValid(v)
 }
 
-// revisitValid：游標在組字區最後、那次插入的字沒被刪改、沒有手選過。
+// revisitValid：游標在組字區最後（atEnd）、那次插入的字沒被刪改、沒有手選過。
 func (s *Session) revisitValid(v *mixedRevisit) bool {
-	return s.cursor == len(s.syls) && v.end() <= s.cursor && slices.Equal(s.syls[v.start:v.end()], v.syls) && !s.lockedIn(v.start, v.end())
+	return s.atEnd() && v.end() <= s.cursor && slices.Equal(s.syls[v.start:v.end()], v.syls) && !s.lockedIn(v.start, v.end())
 }
 
-// replaceMixed 把組字區 [v.start, v.end()) 換成切法 sp，後面的字不動（後面等著的決定跟著移），游標回到最後；
+// replaceMixed 把組字區 [v.start, v.end()) 換成切法 sp，後面的字不動（後面等著的決定跟著移），游標回到後面的字前面；
 // 照原樣打出的空白換成中文時收回來當一聲（win115␣ → win11之）。
 // 換到一半時不評分（insertLiteral、insertMixedTyped 會先 refresh），換完整句重解評分一次（Rescore）。
 func (s *Session) replaceMixed(v *mixedRevisit, sp mixedSplit) {
-	allow, before := s.allowRerank, len(s.syls)
+	allow, before, tail := s.allowRerank, len(s.syls), len(s.syls)-s.cursor
 	s.allowRerank = false
 	s.cursor = v.end()
 	for s.cursor > v.start {
@@ -444,7 +444,7 @@ func (s *Session) replaceMixed(v *mixedRevisit, sp mixedSplit) {
 			o.checked += len(s.syls) - before
 		}
 	}
-	s.cursor = len(s.syls)
+	s.cursor = len(s.syls) - tail
 	s.Rescore()
 }
 
