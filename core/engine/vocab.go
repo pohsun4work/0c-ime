@@ -133,14 +133,12 @@ func (e *Engine) Vocab(req VocabRequest) VocabResponse {
 		e.fillStatus(&resp)
 		return resp
 	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	defer e.lock("自訂詞彙")()
 	return e.vocabLocked(req)
 }
 
 func (e *Engine) fillStatus(resp *VocabResponse) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	defer e.lock("自訂詞彙狀態")()
 	if v := e.Model.Vocab; v != nil {
 		resp.Version, resp.Count, resp.Stored, resp.Notes = v.Version(), v.Len(), v.Stored(), v.Problems()
 	}
@@ -246,8 +244,7 @@ func (e *Engine) vocabLocked(req VocabRequest) VocabResponse {
 
 // VocabSnapshot 在引擎鎖內複製自訂詞彙，讓宿主在鎖外存檔；沒有自訂詞彙時回傳 nil。
 func (e *Engine) VocabSnapshot() *vocab.Set {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	defer e.lock("複製自訂詞彙")()
 	if e.Model.Vocab == nil {
 		return nil
 	}
@@ -257,8 +254,7 @@ func (e *Engine) VocabSnapshot() *vocab.Set {
 // VocabVersion 回傳自訂詞彙目前的版本（每次修改加一）；沒有自訂詞彙時是 0。
 // 宿主拿它跟最後寫入檔案的版本比，知道有沒有還沒存的修改（#196）。不像 VocabStatus 會建立空的詞彙。
 func (e *Engine) VocabVersion() uint64 {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	defer e.lock("自訂詞彙版本")()
 	if e.Model.Vocab == nil {
 		return 0
 	}
@@ -267,8 +263,7 @@ func (e *Engine) VocabVersion() uint64 {
 
 // SetVocab 換上宿主載入的自訂詞彙。
 func (e *Engine) SetVocab(v *vocab.Set) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	defer e.lock("換自訂詞彙")()
 	e.Model.Vocab = v
 	e.Model.Gen++
 }
@@ -341,7 +336,7 @@ func clip(s string, n int) string {
 // ranks 對每個詞的每個讀音，看只打這組注音（句首、沒有前文）時的結果。只讀不學。
 // 每個讀音各拿一次引擎鎖，幾百個詞的排名不會卡住打字。
 func (e *Engine) ranks(texts []string, limit int) []Rank {
-	e.mu.Lock()
+	unlock := e.lock("自訂詞彙排名")
 	m := e.Model
 	var words []vocab.Word
 	if m.Vocab != nil {
@@ -355,7 +350,7 @@ func (e *Engine) ranks(texts []string, limit int) []Rank {
 			}
 		}
 	}
-	e.mu.Unlock()
+	unlock()
 	if limit <= 0 || limit > 500 {
 		limit = 500
 	}
@@ -372,8 +367,7 @@ func (e *Engine) ranks(texts []string, limit int) []Rank {
 }
 
 func (e *Engine) rankOne(word, rk string) Rank {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	defer e.lock("自訂詞彙排名")()
 	m := e.Model
 	dec := &decode.Decoder{Lex: m.Source(), Score: m}
 	syls := zhuyin.ParseReading(rk)

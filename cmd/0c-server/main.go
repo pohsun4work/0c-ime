@@ -9,6 +9,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"maps"
 	"net"
@@ -29,6 +30,7 @@ import (
 	"github.com/0c-biggo/0c-ime/internal/e2esync"
 	"github.com/0c-biggo/0c-ime/internal/neural"
 	"github.com/0c-biggo/0c-ime/internal/settings"
+	"github.com/0c-biggo/0c-ime/internal/stall"
 )
 
 // buildVersion 由打包工具以 -ldflags "-X main.buildVersion=<版本>" 寫入；開發建置為 dev。
@@ -53,7 +55,9 @@ func main() {
 	punctTimeout := flag.Duration("punct-timeout", 150*time.Millisecond, "補標點期限，上限 500ms；逾時照原文提交")
 	punctThreads := flag.Int("punct-threads", neural.DefaultThreads(), "補標點 CPU threads（1–8，預設為 CPU 邏輯核心數，最多 8）")
 	flag.Parse()
-	lg := log.New(os.Stderr, "0c-server: ", log.LstdFlags)
+	rec := stall.New(filepath.Join(filepath.Dir(*user), "engine.log"))
+	// 外殼啟動的引擎沒有可寫的 stderr；MultiWriter 遇到錯誤就不寫後面的，rec 要放前面。
+	lg := log.New(io.MultiWriter(rec, os.Stderr), stall.Prefix, log.LstdFlags|log.Lmicroseconds)
 	if *checkData {
 		if _, err := datadir.Open(*data); err != nil {
 			lg.Fatal(err)
@@ -217,7 +221,7 @@ func main() {
 		if workerErr == nil {
 			// 模型在背景載入；引擎先以統計引擎服務，外殼的第一個按鍵不必等 Python。
 			worker, workerErr = neural.OpenSupervisedAsync(neural.Config{Python: *neuralPython, Script: *neuralWorker, Package: *neuralPackage,
-				DictionarySHA256: dictionarySHA, Threads: *neuralThreads, Timeout: *neuralTimeout})
+				DictionarySHA256: dictionarySHA, Threads: *neuralThreads, Timeout: *neuralTimeout, Observe: rec.Neural})
 		}
 		if workerErr != nil {
 			lg.Printf("神經模型未啟用，保留統計引擎：%v", workerErr)
@@ -236,7 +240,7 @@ func main() {
 	}
 	if *punctPackage != "" {
 		pw, punctErr := neural.OpenPunct(neural.PunctConfig{Python: *neuralPython, Script: *punctWorker, Package: *punctPackage,
-			Threads: *punctThreads, Timeout: *punctTimeout})
+			Threads: *punctThreads, Timeout: *punctTimeout, Observe: rec.Neural})
 		if punctErr != nil {
 			lg.Printf("補標點未啟用：%v", punctErr)
 		} else {
@@ -328,13 +332,17 @@ func main() {
 		if !dirty {
 			return nil
 		}
-		if err := datadir.SaveUser(eng, *user); err != nil {
+		started := time.Now()
+		err := datadir.SaveUser(eng, *user)
+		rec.Event("存檔 %s ms", stall.Ms(time.Since(started)))
+		if err != nil {
 			restore()
 			lg.Printf("存檔失敗：%v", err)
 			return err
 		}
 		return nil
 	}
+	eng.OnHeld = rec.Held
 	srv := &ipc.Server{Engine: eng, Log: lg, VocabDisabled: vocabDisabled, OnVocab: func() { vocabEdited() },
 		// 關閉「記住我選的字詞」（#297）時送出不改個人資料，不為它排存檔：user.json 不會因打字而重寫。
 		// 加詞、撤銷等改了個人資料的操作照舊由 OnVocab／OnForget 排存檔。
@@ -343,7 +351,8 @@ func main() {
 				schedule.changed(time.Now(), false)
 			}
 		},
-		OnForget: func() { schedule.changed(time.Now(), true) }}
+		OnForget: func() { schedule.changed(time.Now(), true) },
+		OnTiming: rec.Request, OnConn: rec.Conn}
 	// 設定程式的「清除學習紀錄」（#301）：清空記憶體裡的個人資料並立刻存檔，不重啟引擎。
 	srv.ResetPersonal = personalReset{mu: &saveMu, eng: eng, path: *user, writable: writable, state: &personalState, schedule: schedule}.run
 	srv.BeforeDrain = func() error {
@@ -482,6 +491,7 @@ func main() {
 		}(l)
 	}
 	wg.Wait()
+	rec.Flush()
 	save()
 	if vocabUnsaved() { // 例如存檔失敗過、又不是交接（訊號或閒置結束）：放鎖前最後再試一次
 		saveVocab()

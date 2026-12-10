@@ -135,6 +135,16 @@ type Config struct {
 	Python, Script, Package, DictionarySHA256 string
 	Threads                                   int
 	Timeout                                   time.Duration
+	Observe                                   func(Observation) // nil 不回報
+}
+
+// Observation 是一次評分呼叫的計時，不含文字。
+type Observation struct {
+	Kind   string // score、texts、punct
+	Start  time.Time
+	Total  time.Duration
+	Settle time.Duration // 開頭等上一個超過期限的回覆
+	Err    error
 }
 type Manifest struct {
 	AllowPartial     bool              `json:"allow_partial"`
@@ -234,6 +244,8 @@ type Worker struct {
 	texts    bool         // 就緒時宣告支援 rerank.ModeTexts
 	late     <-chan frame // 超過期限還沒讀的 texts 回覆，下一次請求前讀掉（settle）
 	lateBy   time.Time    // late 的硬時限：送出後 timeout
+	settled  time.Duration
+	observe  func(Observation)
 	next     uint64
 	stats    Stats
 }
@@ -276,7 +288,11 @@ func Open(c Config) (*Worker, error) {
 		return nil, err
 	}
 	cmd := pythonCommand(c.Python, c.Script, "--package", c.Package, "--dictionary", c.DictionarySHA256, "--threads", fmt.Sprint(c.Threads))
-	return start(cmd, m, c.Timeout)
+	w, err := start(cmd, m, c.Timeout)
+	if w != nil {
+		w.observe = c.Observe
+	}
+	return w, err
 }
 
 // loadManifest 核對設定、套件契約、字典配對與模型雜湊；不啟動 worker。
@@ -490,7 +506,7 @@ func (w *Worker) Score(r rerank.Request) ([]float64, error) {
 	if r.DigitBefore {
 		r.Context, r.DigitBefore = DigitContext, false // 模型的協定沒有旗標，換成固定的前文
 	}
-	return w.score(supported, func(e envelope) any {
+	return w.score("score", supported, func(e envelope) any {
 		return struct {
 			rerank.Request
 			envelope
@@ -505,7 +521,7 @@ func (w *Worker) ScoreTexts(r rerank.TextsRequest, deadline time.Duration) ([]fl
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	supported := w.texts && rerank.Options{Chars: w.manifest.chars}.SupportsTexts(r)
-	return w.score(supported, func(e envelope) any {
+	return w.score("texts", supported, func(e envelope) any {
 		return struct {
 			Mode         string `json:"mode"`
 			AllowPartial bool   `json:"allow_partial,omitempty"`
@@ -517,7 +533,12 @@ func (w *Worker) ScoreTexts(r rerank.TextsRequest, deadline time.Duration) ([]fl
 
 // score 需持有 w.mu：Score 與 ScoreTexts 共用的統計與檢查。supported 為 false 時在本機拒絕、不殺 worker；
 // request 以這次的身分組請求。
-func (w *Worker) score(supported bool, request func(envelope) any, revision, n int, deadline time.Time) ([]float64, error) {
+func (w *Worker) score(kind string, supported bool, request func(envelope) any, revision, n int, deadline time.Time) (scores []float64, err error) {
+	if w.observe != nil {
+		called := time.Now()
+		w.settled = 0
+		defer func() { w.observe(Observation{kind, called, time.Since(called), w.settled, err}) }()
+	}
 	w.stats.Calls++
 	if w.dead {
 		w.stats.Unavailable++
@@ -553,7 +574,10 @@ func (w *Worker) roundTrip(request any, revision, n int, deadline time.Time) ([]
 	if len(b)+1 > frameLimit {
 		return nil, errors.New("neural request frame too large")
 	}
-	if err = w.settle(deadline); err == nil {
+	settling := time.Now()
+	err = w.settle(deadline)
+	w.settled = time.Since(settling)
+	if err == nil {
 		if !deadline.IsZero() && !time.Now().Before(deadline) {
 			err = rerank.ErrDeadline // 讀掉晚到的回覆就到期限了：不送
 		} else {

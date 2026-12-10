@@ -35,6 +35,7 @@ func tsfSample(now time.Time) string {
 		fmt.Sprintf("%d pid=200 提交 SetText 失敗：0x80040205，讀回內容不符，未寫入", at(2*time.Hour)),
 		fmt.Sprintf("%d pid=200 spawn: 沒有 C:\\Users\\王小明\\AppData\\Local\\Zuin\\versions\\0.2.8\\0c-server.exe", at(2*time.Hour)),
 		fmt.Sprintf("%d pid=200 handle: invalid character 'x' looking for value", at(2*time.Hour)),
+		fmt.Sprintf("%d pid=200 計時：＊鍵 t=1 字母 組字 3 字 共 1000.0 ms｜handle key 寫 0.1 等 1000.0 讀 0.0 等回應失敗", at(2*time.Hour)),
 		fmt.Sprintf("%d pid=200 panic 位置：C:\\Users\\builder\\.cargo\\registry\\src\\windows-core\\src\\lib.rs:12", at(2*time.Hour)),
 		fmt.Sprintf("%d pid=200 deactivate", at(2*time.Hour)),
 		// 32 位元宿主，啟用開始後沒有完成。

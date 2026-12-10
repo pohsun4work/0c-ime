@@ -9,6 +9,7 @@ import (
 	"os"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/0c-biggo/0c-ime/core/engine"
 	"github.com/0c-biggo/0c-ime/core/proto"
@@ -40,6 +41,10 @@ type Server struct {
 	// ResetPersonal 處理 reset_personal（#301）：宿主在存檔鎖內清空個人資料（Engine.ResetPersonal）並立刻寫檔，
 	// 失敗時回錯誤。nil 表示不支援，health 不回報 personal_reset。
 	ResetPersonal func() error
+	// OnTiming 在每個請求的回覆寫出後呼叫；nil 不記。
+	OnTiming func(Timing)
+	// OnConn 在連線開始與結束時收到目前的連線數；nil 不記。
+	OnConn func(opened bool, conns int)
 
 	mu              sync.Mutex
 	conns           map[net.Conn]bool
@@ -202,6 +207,9 @@ func (s *Server) Conns() int {
 
 func (s *Server) handle(c net.Conn) {
 	sessions := map[uint64]bool{}
+	if s.OnConn != nil {
+		s.OnConn(true, s.Conns())
+	}
 	defer func() {
 		for id := range sessions {
 			s.Engine.CloseSession(id)
@@ -210,6 +218,9 @@ func (s *Server) handle(c net.Conn) {
 		s.mu.Lock()
 		delete(s.conns, c)
 		s.mu.Unlock()
+		if s.OnConn != nil {
+			s.OnConn(false, s.Conns())
+		}
 	}()
 	for {
 		var env Envelope
@@ -219,12 +230,20 @@ func (s *Server) handle(c net.Conn) {
 			}
 			return
 		}
+		t := Timing{Op: env.Op, Received: time.Now()}
 		s.mu.Lock()
 		s.active++
 		s.mu.Unlock()
 		startDrain := false
-		reply := s.do(env, sessions, &startDrain)
+		reply := s.do(env, sessions, &startDrain, &t)
+		written := time.Now()
 		writeErr := WriteFrame(c, reply)
+		t.Done = time.Now()
+		t.Write = t.Done.Sub(written)
+		t.Failed = !reply.OK || writeErr != nil
+		if s.OnTiming != nil {
+			s.OnTiming(t)
+		}
 		s.mu.Lock()
 		if s.active--; s.active == 0 && s.idle != nil {
 			s.idle.Broadcast()
@@ -240,7 +259,7 @@ func (s *Server) handle(c net.Conn) {
 	}
 }
 
-func (s *Server) do(env Envelope, sessions map[uint64]bool, startDrain *bool) Reply {
+func (s *Server) do(env Envelope, sessions map[uint64]bool, startDrain *bool, t *Timing) Reply {
 	s.mu.Lock()
 	closing := s.closing
 	s.mu.Unlock()
@@ -282,15 +301,19 @@ func (s *Server) do(env Envelope, sessions map[uint64]bool, startDrain *bool) Re
 		if env.Req == nil {
 			return Reply{Error: "缺少請求"}
 		}
-		started := time.Now()
 		s.mu.Lock()
-		s.lastKey = started
+		s.lastKey = time.Now()
 		s.mu.Unlock()
-		snap, err := s.Engine.Do(env.Session, *env.Req)
-		engineUS := time.Since(started).Microseconds()
+		t.Type, t.Key = env.Req.Type, KeyClass(*env.Req)
+		snap, et, err := s.Engine.DoTimed(env.Session, *env.Req)
+		t.Engine = et
+		handled := time.Now()
+		engineUS := (et.Wait + et.Hold).Microseconds()
 		if err != nil {
 			return Reply{Error: err.Error()}
 		}
+		t.Preedit = utf8.RuneCountInString(snap.Text())
+		defer func() { t.Hooks = time.Since(handled) }()
 		if (snap.Commit != "" || snap.PersonalChanged || env.Req.Type == proto.Forget) && s.OnCommit != nil {
 			s.OnCommit()
 		}

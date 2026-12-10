@@ -283,6 +283,8 @@ func TestScoreTexts(t *testing.T) {
 // 超過期限回 ErrDeadline、worker 不殺；下一個請求先讀掉晚到的回覆再送，身分照樣對得上。
 func TestScoreTextsDeadlineKeepsWorker(t *testing.T) {
 	w := textsChild(t, "texts_slow", time.Second)
+	var seen []Observation
+	w.observe = func(o Observation) { seen = append(seen, o) }
 	start := time.Now()
 	if _, err := w.ScoreTexts(textsRequest(), 10*time.Millisecond); !errors.Is(err, rerank.ErrDeadline) || w.Dead() {
 		t.Fatalf("deadline: err=%v dead=%v", err, w.Dead())
@@ -295,6 +297,10 @@ func TestScoreTextsDeadlineKeepsWorker(t *testing.T) {
 	}
 	if st := w.Stats(); st.Late != 1 || st.Timeouts != 0 || st.Scored != 1 {
 		t.Fatalf("stats: %+v", st)
+	}
+	if len(seen) != 2 || seen[0].Kind != "texts" || !errors.Is(seen[0].Err, rerank.ErrDeadline) ||
+		seen[1].Kind != "score" || seen[1].Err != nil || seen[1].Settle < 50*time.Millisecond || seen[1].Total < seen[1].Settle {
+		t.Fatalf("observations: %+v", seen)
 	}
 }
 

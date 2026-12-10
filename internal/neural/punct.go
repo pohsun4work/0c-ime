@@ -23,6 +23,7 @@ type PunctConfig struct {
 	Python, Script, Package string
 	Threads                 int
 	Timeout                 time.Duration
+	Observe                 func(Observation) // nil 不回報
 }
 
 // PunctWorker 是有界的補標點評分器。worker 的啟動（載入 Python 與模型）一律在背景進行，
@@ -232,9 +233,13 @@ func (w *PunctWorker) reviveLocked() {
 	w.startLocked(true)
 }
 
-func (w *PunctWorker) Punctuate(text string) ([]punct.Edit, error) {
+func (w *PunctWorker) Punctuate(text string) (edits []punct.Edit, err error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.cfg.Observe != nil {
+		called := time.Now()
+		defer func() { w.cfg.Observe(Observation{Kind: "punct", Start: called, Total: time.Since(called), Err: err}) }()
+	}
 	w.stats.Calls++
 	if w.proc == nil {
 		w.reviveLocked()

@@ -11,7 +11,7 @@ import (
 func TestResetPersonalOnlyWhenHostSupportsIt(t *testing.T) {
 	sessions := map[uint64]bool{}
 	old := &Server{Engine: toyEngine(t)}
-	if r := old.do(Envelope{Op: OpResetPersonal}, sessions, new(bool)); r.OK || !strings.Contains(r.Error, "不認得") {
+	if r := old.do(Envelope{Op: OpResetPersonal}, sessions, new(bool), new(Timing)); r.OK || !strings.Contains(r.Error, "不認得") {
 		t.Fatalf("沒有接上時當成不認得的操作：%+v", r)
 	}
 	if old.health()["personal_reset"] != "" {
@@ -23,11 +23,11 @@ func TestResetPersonalOnlyWhenHostSupportsIt(t *testing.T) {
 	if srv.health()["personal_reset"] != "true" {
 		t.Fatal("health 要回報 personal_reset")
 	}
-	if r := srv.do(Envelope{Op: OpResetPersonal}, sessions, new(bool)); !r.OK || calls != 1 {
+	if r := srv.do(Envelope{Op: OpResetPersonal}, sessions, new(bool), new(Timing)); !r.OK || calls != 1 {
 		t.Fatalf("%+v calls=%d", r, calls)
 	}
 	fail = errors.New("磁碟已滿")
-	if r := srv.do(Envelope{Op: OpResetPersonal}, sessions, new(bool)); r.OK || r.Error != "磁碟已滿" {
+	if r := srv.do(Envelope{Op: OpResetPersonal}, sessions, new(bool), new(Timing)); r.OK || r.Error != "磁碟已滿" {
 		t.Fatalf("存檔失敗要回報：%+v", r)
 	}
 }

@@ -39,6 +39,7 @@ mod register;
 mod replaced;
 mod service;
 mod session;
+mod stall;
 mod tone;
 mod ui;
 mod uielement;

@@ -406,6 +406,7 @@ impl Session {
         }
         // 重播：新 session 回到斷線前的組字狀態
         let log = self.log.clone();
+        crate::stall::note_replayed(log.len());
         for req in &log {
             let r = self
                 .client
@@ -440,6 +441,7 @@ impl Session {
         let mut wait_until: Option<Instant> = None;
         loop {
             attempts += 1;
+            crate::stall::note_attempts(attempts);
             if attempts > 3 {
                 wait_until = wait_until.or(self.client.restart_deadline());
                 if !wait_until.is_some_and(|until| Instant::now() < until) {
@@ -499,6 +501,7 @@ impl Session {
             return s;
         }
         zlog!("handle: server 不可用，放行按鍵");
+        crate::stall::note_gave_up();
         self.client.abandon_restart(); // 本次期限結束；下一次按鍵仍可正常恢復連線。
         self.down = true;
         Snapshot::default()
@@ -1492,6 +1495,20 @@ mod tests {
         assert!(!s.key("g").ok);
         // 記成重啟的話會等到 RESTART_WAIT（5 秒）才放行。
         assert!(start.elapsed() < Duration::from_millis(4500), "逾時不記成重啟：{:?}", start.elapsed());
+    }
+
+    #[test]
+    fn a_hung_engine_is_timed_as_waiting_for_the_reply() {
+        let server = RestartServer::new(1, None, true);
+        let mut s = Session::with_client(Client::with_pipe(&server.name));
+        assert!(s.key("a").handled);
+        let mut t = crate::stall::Call::default();
+        let reply = s
+            .client
+            .timed_call(&json!({"op": "handle", "session": s.id, "req": {"type": "key", "key": "g"}}), &mut t);
+        assert!(reply.is_none());
+        assert_eq!(t.failed, Some("等回應"));
+        assert!(t.wait >= 900.0 && t.write < 100.0, "卡在等回應：寫 {} 等 {}", t.write, t.wait);
     }
 
     /// 依 open 回覆的 info 決定 vocab_keys 的管道伺服器；記下收到的按鍵。
