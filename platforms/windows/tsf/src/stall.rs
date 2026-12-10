@@ -1,16 +1,14 @@
-//! 卡住紀錄：每個鍵的計時留在記憶體，卡住時才寫進 tsf.log。
-//! 不寫鍵碼與文字：虛擬鍵碼只留在記憶體，用來把同一鍵的 TestKeyDown 與 KeyDown 併成一筆。
+//! 卡住紀錄：每個按鍵回呼的計時留在記憶體，卡住時才寫進 tsf.log。不記鍵碼與文字。
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::time::Instant;
 
 const THRESHOLD_MS: f64 = 80.0;
-const KEEP: usize = 64;
+const KEEP: usize = 128;
 const BEFORE_MS: u64 = 10_000;
-const AFTER_KEYS: usize = 3;
+const AFTER_RECORDS: usize = 6;
 const AFTER_MS: u64 = 2_000;
-const MERGE_MS: u64 = 2_000;
 const LISTED_CALLS: usize = 6;
 
 #[derive(Clone, Default)]
@@ -33,10 +31,10 @@ impl Call {
 #[derive(Clone, Default)]
 struct Key {
     at_ms: u64,
-    vk: u32,
+    class: &'static str,
     composing: usize,
     host_gap_ms: Option<u32>,
-    phases: Vec<(&'static str, f64)>,
+    phase: Option<(&'static str, f64)>,
     calls: Vec<Call>,
     attempts: u32,
     replayed: usize,
@@ -45,12 +43,8 @@ struct Key {
 }
 
 impl Key {
-    fn total(&self) -> f64 {
-        self.phases.iter().map(|(_, ms)| ms).sum()
-    }
-
     fn slow(&self) -> bool {
-        self.total() >= THRESHOLD_MS
+        self.phase.is_some_and(|(_, ms)| ms >= THRESHOLD_MS)
             || self.host_gap_ms.is_some_and(|g| g as f64 >= THRESHOLD_MS)
             || self.gave_up
             || self.calls.iter().any(|c| c.failed.is_some() || c.total() >= THRESHOLD_MS)
@@ -59,7 +53,7 @@ impl Key {
 
 struct Trigger {
     at_ms: u64,
-    keys_left: usize,
+    records_left: usize,
 }
 
 #[derive(Default)]
@@ -124,27 +118,14 @@ pub fn begin(phase: &'static str, vk: u32, composing: impl FnOnce() -> usize) ->
     if ACTIVE.with_borrow(Option::is_some) {
         return KeyScope { phase: None };
     }
-    let key = {
-        let mut t = tracker();
-        let now = now_ms();
-        let merge = phase == "按下"
-            && t.ring.back().is_some_and(|k| {
-                k.vk == vk && k.phases.len() == 1 && k.phases[0].0 == "測試" && now.saturating_sub(k.at_ms) < MERGE_MS
-            });
-        if merge {
-            let mut key = t.ring.pop_back().unwrap_or_default();
-            key.written = false;
-            key
-        } else {
-            let since_previous = t.ring.back().map(|k| now.saturating_sub(k.at_ms));
-            Key {
-                at_ms: now,
-                vk,
-                composing: composing(),
-                host_gap_ms: host_gap_ms(since_previous),
-                ..Default::default()
-            }
-        }
+    let now = now_ms();
+    let since_previous = tracker().ring.back().map(|k| now.saturating_sub(k.at_ms));
+    let key = Key {
+        at_ms: now,
+        class: class(vk),
+        composing: composing(),
+        host_gap_ms: host_gap_ms(since_previous),
+        ..Default::default()
     };
     ACTIVE.set(Some((key, Instant::now())));
     KeyScope { phase: Some(phase) }
@@ -154,9 +135,8 @@ impl Drop for KeyScope {
     fn drop(&mut self) {
         let Some(phase) = self.phase else { return };
         let Some((mut key, started)) = ACTIVE.take() else { return };
-        let merged = !key.phases.is_empty();
-        key.phases.push((phase, elapsed_ms(started)));
-        let lines = tracker().finish(key, !merged);
+        key.phase = Some((phase, elapsed_ms(started)));
+        let lines = tracker().finish(key);
         crate::log::lines(&lines);
     }
 }
@@ -175,7 +155,7 @@ pub fn call(c: Call) {
         calls: vec![c],
         ..Default::default()
     };
-    let lines = tracker().finish(key, true);
+    let lines = tracker().finish(key);
     crate::log::lines(&lines);
 }
 
@@ -197,10 +177,10 @@ pub fn flush() {
 }
 
 impl Tracker {
-    fn finish(&mut self, key: Key, new_key: bool) -> Vec<String> {
+    fn finish(&mut self, key: Key) -> Vec<String> {
         let slow = key.slow();
         let at = key.at_ms;
-        let counts = new_key && !key.phases.is_empty();
+        let counts = key.phase.is_some();
         self.ring.push_back(key);
         while self.ring.len() > KEEP {
             self.ring.pop_front();
@@ -208,14 +188,14 @@ impl Tracker {
         match self.trigger.as_mut() {
             Some(tr) => {
                 if counts {
-                    tr.keys_left = tr.keys_left.saturating_sub(1);
+                    tr.records_left = tr.records_left.saturating_sub(1);
                 }
-                if tr.keys_left == 0 || at.saturating_sub(tr.at_ms) > AFTER_MS {
+                if tr.records_left == 0 || at.saturating_sub(tr.at_ms) > AFTER_MS {
                     return self.flush();
                 }
             }
             None if slow => {
-                self.trigger = Some(Trigger { at_ms: at, keys_left: AFTER_KEYS });
+                self.trigger = Some(Trigger { at_ms: at, records_left: AFTER_RECORDS });
             }
             None => {}
         }
@@ -238,20 +218,12 @@ impl Tracker {
 
 fn describe(k: &Key) -> String {
     let star = if k.slow() { "＊" } else { "" };
-    let mut s = if k.phases.is_empty() {
-        format!("計時：{}非按鍵 t={}", star, k.at_ms)
-    } else {
-        format!("計時：{}鍵 t={} {}", star, k.at_ms, class(k.vk))
+    let mut s = match k.phase {
+        None => format!("計時：{}非按鍵 t={}", star, k.at_ms),
+        Some((phase, ms)) => format!("計時：{}{} t={} {} 組字 {} 字 共 {:.1} ms", star, phase, k.at_ms, k.class, k.composing, ms),
     };
-    if !k.phases.is_empty() {
-        s += &format!(" 組字 {} 字", k.composing);
-        if let Some(gap) = k.host_gap_ms {
-            s += &format!(" 程式延遲 {} ms", gap);
-        }
-        for (phase, ms) in &k.phases {
-            s += &format!(" {} {:.1}", phase, ms);
-        }
-        s += &format!(" 共 {:.1} ms", k.total());
+    if let Some(gap) = k.host_gap_ms {
+        s += &format!(" 程式延遲 {} ms", gap);
     }
     if k.attempts > 1 {
         s += &format!(" 試 {} 次", k.attempts);
@@ -294,8 +266,8 @@ fn describe(k: &Key) -> String {
 mod tests {
     use super::*;
 
-    fn key(at_ms: u64, total: f64) -> Key {
-        Key { at_ms, vk: 0x41, composing: 2, phases: vec![("按下", total)], ..Default::default() }
+    fn key(at_ms: u64, ms: f64) -> Key {
+        Key { at_ms, class: "字母", composing: 2, phase: Some(("按下", ms)), ..Default::default() }
     }
 
     #[test]
@@ -309,40 +281,34 @@ mod tests {
     }
 
     #[test]
-    fn a_slow_key_is_written_after_the_next_keys_with_the_keys_before() {
+    fn a_slow_callback_is_written_after_the_next_records_with_the_records_before() {
         let mut t = Tracker::default();
-        assert!(t.finish(key(1_000, 5.0), true).is_empty());
-        assert!(t.finish(key(20_000, 5.0), true).is_empty());
-        assert!(t.finish(key(25_000, 120.0), true).is_empty());
-        assert!(t.finish(key(25_100, 5.0), true).is_empty());
-        assert!(t.finish(key(25_200, 5.0), true).is_empty());
-        let lines = t.finish(key(25_300, 5.0), true);
-        assert_eq!(lines.len(), 1 + 5, "{lines:?}");
-        assert!(lines[1].contains("t=20000"), "卡住前 10 秒內的鍵：{lines:?}");
-        assert!(lines[2].starts_with("計時：＊鍵 t=25000 字母 組字 2 字"), "{lines:?}");
+        assert!(t.finish(key(1_000, 5.0)).is_empty());
+        assert!(t.finish(key(20_000, 5.0)).is_empty());
+        assert!(t.finish(key(25_000, 120.0)).is_empty());
+        for i in 1..AFTER_RECORDS as u64 {
+            assert!(t.finish(key(25_000 + i * 100, 5.0)).is_empty());
+        }
+        let lines = t.finish(key(26_000, 5.0));
+        assert_eq!(lines.len(), 1 + 2 + AFTER_RECORDS, "{lines:?}");
+        assert!(lines[1].contains("t=20000"), "卡住前 10 秒內的：{lines:?}");
+        assert!(lines[2].starts_with("計時：＊按下 t=25000 字母 組字 2 字 共 120.0 ms"), "{lines:?}");
         assert!(lines.iter().all(|l| !l.contains("vk=") && !l.contains("exe=")));
-        assert!(t.finish(key(25_400, 200.0), true).is_empty());
-        let again = t.finish(key(30_000, 5.0), true);
+        assert!(t.finish(key(26_100, 200.0)).is_empty());
+        let again = t.finish(key(30_000, 5.0));
         assert!(again.iter().all(|l| !l.contains("t=25000")), "寫過的不重寫：{again:?}");
     }
 
     #[test]
-    fn a_key_that_stalls_in_key_down_after_its_test_was_written_is_written_again() {
+    fn test_and_key_down_are_separate_records() {
         let mut t = Tracker::default();
-        t.finish(key(1_000, 120.0), true);
-        t.finish(key(1_100, 5.0), true);
-        t.finish(key(1_200, 5.0), true);
-        let mut tested = key(1_300, 2.0);
-        tested.phases = vec![("測試", 2.0)];
-        assert!(!t.finish(tested, true).is_empty(), "第三個鍵的 TestKeyDown 寫出上一次");
-        let mut merged = t.ring.pop_back().unwrap();
-        merged.written = false;
-        merged.phases.push(("按下", 600.0));
-        assert!(t.finish(merged, false).is_empty());
-        t.finish(key(2_000, 5.0), true);
-        t.finish(key(2_100, 5.0), true);
-        let lines = t.finish(key(2_200, 5.0), true);
-        assert!(lines.iter().any(|l| l.contains("t=1300") && l.contains("測試 2.0 按下 600.0")), "{lines:?}");
+        let mut tested = key(1_000, 2.0);
+        tested.phase = Some(("測試", 2.0));
+        t.finish(tested);
+        t.finish(key(1_050, 600.0));
+        let lines = t.flush();
+        assert!(lines.iter().any(|l| l.starts_with("計時：測試 t=1000")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.starts_with("計時：＊按下 t=1050")), "{lines:?}");
     }
 
     #[test]
