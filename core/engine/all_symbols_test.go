@@ -26,7 +26,7 @@ func TestAllSymbolsHalfwidthIdleKeysMatchSessions(t *testing.T) {
 	}
 	id := e.OpenSession()
 	styleDo(t, e, id, proto.Request{Type: proto.Key, Key: proto.KeyCtrlComma})
-	if snap := styleDo(t, e, id, proto.Request{Type: proto.Key, Key: "["}); snap.Text() != "，[" {
+	if snap := styleDo(t, e, id, proto.Request{Type: proto.Key, Key: "["}); snap.Text() != "，[]" {
 		t.Fatalf("Ctrl＋, 打全形、[ 打半形：%+v", snap)
 	}
 }

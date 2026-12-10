@@ -11,7 +11,6 @@ import (
 // 改後半時前半也跟著換（對稱）。
 
 // pairSession 打出 ks，游標移到第 at 個字之後；↓ 開在游標前的字（CandidateBeforeCursor）。
-// fork 的 ( ) [ ] 打半形，全形括號用 Ctrl＋鍵（Ctrl+( 是 （、Ctrl+[ 是 【）。
 func pairSession(t *testing.T, at int, ks ...string) *Session {
 	t.Helper()
 	s := newSession()
@@ -22,6 +21,8 @@ func pairSession(t *testing.T, at int, ks ...string) *Session {
 			typeSyl(s, "ㄨㄛˇ")
 		case "(", ")", "[", "]":
 			key(s, proto.CtrlPrefix+k)
+		case "Delete":
+			key(s, proto.KeyDelete)
 		default:
 			key(s, k)
 		}
@@ -43,16 +44,16 @@ func TestSymbolPairFollowsReplacement(t *testing.T) {
 	}{
 		{"改前半", []string{"(", "我", ")"}, 1, "【", "【我】"},
 		{"改後半，前半跟著換", []string{"(", "我", ")"}, 3, "〉", "〈我〉"},
-		{"【 換成引號，後半跟著換", []string{"[", "我", "]"}, 1, "『", "『我』"},
+		{"「 換成『，後半跟著換", []string{"[", "我", "]"}, 1, "『", "『我』"},
 		{"巢狀：外層", []string{"(", "(", "我", ")", "我", ")"}, 1, "【", "【（我）我】"},
 		{"巢狀：內層", []string{"(", "(", "我", ")", "我", ")"}, 2, "【", "（【我】我）"},
 		{"巢狀：從內層後半", []string{"(", "(", "我", ")", "我", ")"}, 4, "】", "（【我】我）"},
 		{"巢狀：從外層後半", []string{"(", "(", "我", ")", "我", ")"}, 6, "】", "【（我）我】"},
-		{"【（我）】：外層換成引號", []string{"[", "(", "我", ")", "]"}, 1, "『", "『（我）』"},
-		{"找不到後半不動", []string{"(", "我"}, 1, "【", "【我"},
-		{"後半在前面不算", []string{"我", ")", "(", "我"}, 3, "【", "我）【我"},
+		{"「（我）」：外層換成『", []string{"[", "(", "我", ")", "]"}, 1, "『", "『（我）』"},
+		{"找不到後半不動", []string{"(", "我", "Delete"}, 1, "【", "【我"},
+		{"後半在前面不算", []string{"我", ")", "(", "我", "Delete"}, 3, "【", "我）【我"},
 		{"找不到前半不動", []string{"我", ")"}, 2, "】", "我】"},
-		{"另一族的後半不算配對", []string{"[", "我", ")"}, 1, "『", "『我）"},
+		{"另一顆鍵的後半不算配對", []string{"[", "我", "Delete", ")"}, 1, "『", "『我）"},
 		{"選回原符號不動", []string{"(", "我", ")"}, 1, "（", "（我）"},
 	} {
 		s := pairSession(t, tc.at, tc.keys...)
@@ -84,7 +85,7 @@ func TestSymbolPairEscapeAndFollowUp(t *testing.T) {
 	pickText(t, s, "《")
 	key(s, proto.KeyEnd)
 	snap := key(s, proto.KeyDown)
-	if snap.Candidates == nil || snap.Candidates.Items[0].Text != "》" || snap.Candidates.Items[1].Text != "）" {
+	if snap.Candidates == nil || snap.Candidates.Items[0].Text != "》" || snap.Candidates.Items[1].Text != "〉" {
 		t.Fatalf("換過的後半 ↓：%+v", snap.Candidates)
 	}
 	if s.model.Store.Total != 0 {

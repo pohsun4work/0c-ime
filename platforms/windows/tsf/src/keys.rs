@@ -253,7 +253,7 @@ pub fn imm32_word_end(key: &str) -> Option<String> {
     }
 }
 
-/// Ctrl＋標點（#168）：只按著 Ctrl（可以加 Shift，沒有 Alt／Win）時這一鍵的協定鍵名；不是這六個鍵回傳 None。
+/// Ctrl＋標點（#168）：只按著 Ctrl（可以加 Shift，沒有 Alt／Win）時這一鍵的協定鍵名；不是 [`ctrl_punct_name`] 的鍵回傳 None。
 /// 字元是不按 Ctrl 時這一鍵產生的字元（Ctrl+Shift+/ 是 ?）。AltGr 是 Ctrl＋Alt，不算。
 /// 要不要送由呼叫端決定（中文模式、引擎認得這個鍵名）。
 pub fn ctrl_punct(vk: u32, lparam: isize) -> Option<&'static str> {
@@ -296,7 +296,7 @@ impl Tested {
     }
 }
 
-/// 不按 Ctrl 時的字元對應的 Ctrl＋標點鍵名（#168；: ( ) 是 #231 的 Ctrl+Shift+; 9 0；[ ] 是 fork 加的）。引擎認不認得見 [`ctrl_punct_known`]。
+/// 不按 Ctrl 時的字元對應的 Ctrl＋標點鍵名（#168；: ( ) 是 #231 的 Ctrl+Shift+; 9 0；[ ] { } < > 是 fork 加的）。引擎認不認得見 [`ctrl_punct_known`]。
 pub fn ctrl_punct_name(c: &str) -> Option<&'static str> {
     Some(match c {
         "," => "Ctrl+,",
@@ -308,13 +308,17 @@ pub fn ctrl_punct_name(c: &str) -> Option<&'static str> {
         ":" => "Ctrl+:",
         "(" => "Ctrl+(",
         ")" => "Ctrl+)",
-        "[" => "Ctrl+[", // fork：照微軟新注音打【】
+        "[" => "Ctrl+[",
         "]" => "Ctrl+]",
+        "{" => "Ctrl+{",
+        "}" => "Ctrl+}",
+        "<" => "Ctrl+<",
+        ">" => "Ctrl+>",
         _ => return None,
     })
 }
 
-/// 引擎認得這個 Ctrl＋標點鍵名（#231）：最早的六個鍵（#168）一律認得；Ctrl+: ( ) 要引擎的
+/// 引擎認得這個 Ctrl＋標點鍵名（#231）：最早的六個鍵（#168）一律認得；其他鍵要引擎的
 /// ctrl_punctuation_keys（`engine_keys`）列了那個字元，舊引擎沒有這一項，照舊交給應用程式。
 pub fn ctrl_punct_known(key: &str, engine_keys: &str) -> bool {
     match key.strip_prefix("Ctrl+") {
@@ -799,7 +803,7 @@ mod tests {
 
     #[test]
     fn ctrl_punct_names() {
-        // #168：六個鍵；Ctrl+/、Ctrl+1、Ctrl+Shift+,（<）、Ctrl+[ 照舊交給應用程式。
+        // #168：六個鍵；Ctrl+/、Ctrl+1 照舊交給應用程式。
         for (c, want) in [
             (",", "Ctrl+,"),
             (".", "Ctrl+."),
@@ -811,10 +815,20 @@ mod tests {
             assert_eq!(ctrl_punct_name(c), Some(want), "{c}");
         }
         // #231：Ctrl+Shift+; 9 0。
-        for (c, want) in [(":", "Ctrl+:"), ("(", "Ctrl+("), (")", "Ctrl+)"), ("[", "Ctrl+["), ("]", "Ctrl+]")] {
+        for (c, want) in [
+            (":", "Ctrl+:"),
+            ("(", "Ctrl+("),
+            (")", "Ctrl+)"),
+            ("[", "Ctrl+["),
+            ("]", "Ctrl+]"),
+            ("{", "Ctrl+{"),
+            ("}", "Ctrl+}"),
+            ("<", "Ctrl+<"),
+            (">", "Ctrl+>"),
+        ] {
             assert_eq!(ctrl_punct_name(c), Some(want), "{c}");
         }
-        for c in ["/", "1", "<", ">", "{", "}", "a", "A", "\""] {
+        for c in ["/", "1", "a", "A", "\""] {
             assert_eq!(ctrl_punct_name(c), None, "{c}");
         }
     }
@@ -829,7 +843,8 @@ mod tests {
         assert!(ctrl_punct_known("Ctrl+(", ",.';?!:()"));
         assert!(ctrl_punct_known("Ctrl+)", ",.';?!:()"));
         assert!(!ctrl_punct_known("Ctrl+[", ",.';?!:()"));
-        assert!(ctrl_punct_known("Ctrl+[", ",.';?!:()[]")); // fork 的引擎列了 [ ]
+        assert!(ctrl_punct_known("Ctrl+[", ",.';?!:()[]{}<>"));
+        assert!(ctrl_punct_known("Ctrl+<", ",.';?!:()[]{}<>"));
         assert!(!ctrl_punct_known("Ctrl+", ",.';?!:()"));
     }
 

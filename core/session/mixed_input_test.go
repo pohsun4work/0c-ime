@@ -176,17 +176,17 @@ func TestEnglishInsertionDoesNotReselectSplitWord(t *testing.T) {
 	s.model.LM.(*lm.Mem).SetUni("凡", 0.1)
 	key(s, "[") // 其他標點不能妨礙撤銷這次英數插入。
 	typeSyl(s, "ㄇㄚˊ")
-	if snap := typeSyl(s, "ㄈㄢˊ"); snap.Text() != "[麻煩" {
+	if snap := typeSyl(s, "ㄈㄢˊ"); snap.Text() != "[麻煩]" {
 		t.Fatalf("需先組出原詞：%+v", snap)
 	}
 	key(s, proto.KeyLeft)
 	s.Handle(proto.Request{Type: proto.Toggle})
-	if snap := key(s, "1"); snap.Text() != "[麻1煩" {
+	if snap := key(s, "1"); snap.Text() != "[麻1煩]" {
 		t.Fatalf("有其他同音字可解碼也不能擅自換字：%+v", snap)
 	}
 	key(s, "2")
 	key(s, proto.KeyBackspace)
-	if snap := key(s, proto.KeyBackspace); snap.Text() != "[麻煩" {
+	if snap := key(s, proto.KeyBackspace); snap.Text() != "[麻煩]" {
 		t.Fatalf("撤銷數字應恢復原詞：%+v", snap)
 	}
 	if len(s.locks) != 0 {
@@ -194,7 +194,7 @@ func TestEnglishInsertionDoesNotReselectSplitWord(t *testing.T) {
 	}
 	key(s, "1")
 	s.Handle(proto.Request{Type: proto.Toggle})
-	if snap := key(s, proto.KeyEnter); snap.Commit != "[麻1煩" {
+	if snap := key(s, proto.KeyEnter); snap.Commit != "[麻1煩]" {
 		t.Fatalf("提交仍須符合畫面：%+v", snap)
 	}
 	if len(s.model.Store.Picked) != 0 {

@@ -13,15 +13,15 @@ import (
 )
 
 func TestParseKeys(t *testing.T) {
-	got, err := parseKeys("ji3␣{Enter}{pick:它}{Ctrl+,}{Ctrl+[}{KP2}{x}A")
+	got, err := parseKeys("ji3␣{Enter}{pick:它}{Ctrl+,}{Ctrl+[}{Ctrl+}}{KP2}{x}A")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"j", "i", "3", " ", "Enter", "pick:它", "Ctrl+,", "Ctrl+[", "KP2", "{", "x", "}", "A"}
+	want := []string{"j", "i", "3", " ", "Enter", "pick:它", "Ctrl+,", "Ctrl+[", "Ctrl+}", "KP2", "{", "x", "}", "A"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("parseKeys = %q，要 %q", got, want)
 	}
-	if s := formatKeys(want); s != "ji3␣{Enter}{pick:它}{Ctrl+,}{Ctrl+[}{KP2}{x}A" {
+	if s := formatKeys(want); s != "ji3␣{Enter}{pick:它}{Ctrl+,}{Ctrl+[}{Ctrl+}}{KP2}{x}A" {
 		t.Fatalf("formatKeys = %q", s)
 	}
 	if _, err := parseKeys("ji3 su3"); err == nil {
@@ -45,7 +45,7 @@ func TestTextKeys(t *testing.T) {
 	if _, err := textKeys("你", annotate); err == nil {
 		t.Fatal("標不出讀音要報錯")
 	}
-	if _, err := textKeys("「", annotate); err == nil {
+	if _, err := textKeys("『", annotate); err == nil {
 		t.Fatal("不知道怎麼打的字元要報錯")
 	}
 	if _, err := textKeys("a{Enter}", annotate); err == nil {

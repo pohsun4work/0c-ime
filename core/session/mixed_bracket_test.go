@@ -15,6 +15,9 @@ func TestMixedBracketsStayHalfWidth(t *testing.T) {
 		"ji3(DNS[ji3)", "ji3([DNS])", "DNS(ji3)ji3)", "ji3(ji3)", "DNS(DNS)", "DNS)", "ji3)", "ji3(DNS:)",
 	} {
 		want := strings.ReplaceAll(keys, "ji3", "我")
+		if keys == "ji3(DNS[ji3)" {
+			want = "我(DNS[我)])"
+		}
 		s := newSession()
 		mixedType(s, keys)
 		if got := key(s, proto.KeyEnter).Commit; got != want {
@@ -23,12 +26,11 @@ func TestMixedBracketsStayHalfWidth(t *testing.T) {
 	}
 }
 
-// Ctrl＋Shift＋0（#231）是明確要全形，不跟著開括號（#168）；Ctrl＋( 之後一般打的 ) 跟著開括號是全形（#232）。
-func TestMixedCtrlParenIsAlwaysFullWidth(t *testing.T) {
+func TestMixedCtrlParenFollowsOpening(t *testing.T) {
 	s := newSession()
 	mixedType(s, "DNS(ji3")
 	key(s, proto.KeyCtrlParenRight)
-	if got := key(s, proto.KeyEnter).Commit; got != "DNS(我）" {
+	if got := key(s, proto.KeyEnter).Commit; got != "DNS(我)" {
 		t.Fatalf("Ctrl+)：%q", got)
 	}
 	s = newSession()
@@ -40,13 +42,12 @@ func TestMixedCtrlParenIsAlwaysFullWidth(t *testing.T) {
 	}
 }
 
-// 閉括號按 ↓，第二項是全形，選了換得回來（半形 ) 本身不在任何符號組裡，比照 #190 記在原按鍵）。
 func TestMixedPairedClosingBracketDownOffersOtherWidth(t *testing.T) {
-	for _, tc := range []struct{ keys, before, paired, other string }{
-		{"DNS(ji3)", "DNS(我", ")", "）"},
-		{"ji3(DNS)", "我(DNS", ")", "）"},
-		{"DNS[ji3]", "DNS[我", "]", "」"},
-		{"ji3[DNS]", "我[DNS", "]", "」"},
+	for _, tc := range []struct{ keys, before, paired, other, picked string }{
+		{"DNS(ji3)", "DNS(我", ")", "）", "DNS（我）"},
+		{"ji3(DNS)", "我(DNS", ")", "）", "我（DNS）"},
+		{"DNS[ji3]", "DNS[我", "]", "」", "DNS「我」"},
+		{"ji3[DNS]", "我[DNS", "]", "」", "我「DNS」"},
 	} {
 		s := newSession()
 		if snap := mixedType(s, tc.keys); snap.Text() != tc.before+tc.paired {
@@ -56,10 +57,10 @@ func TestMixedPairedClosingBracketDownOffersOtherWidth(t *testing.T) {
 		if len(items) < 2 || items[0] != tc.paired || items[1] != tc.other {
 			t.Fatalf("%q 按 ↓：%q", tc.keys, items)
 		}
-		if snap := s.Handle(proto.Request{Type: proto.Select, Index: 1}); snap.Text() != tc.before+tc.other {
+		if snap := s.Handle(proto.Request{Type: proto.Select, Index: 1}); snap.Text() != tc.picked {
 			t.Fatalf("%q 選另一種寬度：%q", tc.keys, snap.Text())
 		}
-		if got := key(s, proto.KeyEnter).Commit; got != tc.before+tc.other {
+		if got := key(s, proto.KeyEnter).Commit; got != tc.picked {
 			t.Fatalf("%q 提交：%q", tc.keys, got)
 		}
 	}

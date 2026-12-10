@@ -10,23 +10,26 @@ var ctrlPunctKeys = []struct{ key, want string }{
 	{proto.KeyCtrlComma, "，"}, {proto.KeyCtrlPeriod, "。"}, {proto.KeyCtrlQuote, "、"},
 	{proto.KeyCtrlSemicolon, "；"}, {proto.KeyCtrlQuestion, "？"}, {proto.KeyCtrlExclaim, "！"},
 	{proto.KeyCtrlColon, "："}, {proto.KeyCtrlParenLeft, "（"}, {proto.KeyCtrlParenRight, "）"}, // #231
+	{proto.KeyCtrlBracketLeft, "「"}, {proto.KeyCtrlBracketRight, "」"}, {proto.KeyCtrlBraceLeft, "【"}, {proto.KeyCtrlBraceRight, "】"},
+	{proto.KeyCtrlLess, "《"}, {proto.KeyCtrlGreater, "》"},
 }
 
 // #168：中文模式的 Ctrl＋標點打全形，跟 Shift＋, 等一般標點一樣留在組字區；沒在組字時也一樣。
 func TestCtrlPunctTypesFullWidthPunctuation(t *testing.T) {
 	for _, tc := range ctrlPunctKeys {
 		s := newSession()
-		if snap := key(s, tc.key); !snap.Handled || snap.Commit != "" || snap.Text() != tc.want {
+		closed := autoClosed(tc.want)
+		if snap := key(s, tc.key); !snap.Handled || snap.Commit != "" || snap.Text() != tc.want+closed {
 			t.Fatalf("%s 沒在組字時應插進組字區：%+v", tc.key, snap)
 		}
-		if snap := key(s, proto.KeyEnter); snap.Commit != tc.want {
+		if snap := key(s, proto.KeyEnter); snap.Commit != tc.want+closed {
 			t.Fatalf("%s：Enter 應送出 %q：%+v", tc.key, tc.want, snap)
 		}
 		typeSyl(s, "ㄨㄛˇ")
-		if snap := key(s, tc.key); !snap.Handled || snap.Text() != "我"+tc.want {
+		if snap := key(s, tc.key); !snap.Handled || snap.Text() != "我"+tc.want+closed {
 			t.Fatalf("%s 組字中應接在後面：%+v", tc.key, snap)
 		}
-		if snap := typeSyl(s, "ㄒㄧㄤˇ"); snap.Text() != "我"+tc.want+"想" {
+		if snap := typeSyl(s, "ㄒㄧㄤˇ"); snap.Text() != "我"+tc.want+"想"+closed {
 			t.Fatalf("%s 之後應能繼續打字：%+v", tc.key, snap)
 		}
 	}
@@ -66,7 +69,7 @@ func TestCtrlPunctEnglishGoesToTheApp(t *testing.T) {
 	}
 	// 其他 Ctrl 鍵名不是協定的按鍵。
 	s := newSession()
-	for _, k := range []string{"Ctrl+/", "Ctrl+1", "Ctrl+{", "Ctrl+<"} { // fork 的 Ctrl+[ 打【（hoshi_symbols_test.go）
+	for _, k := range []string{"Ctrl+/", "Ctrl+1", "Ctrl+\\", "Ctrl+\""} {
 		if snap := key(s, k); snap.Handled {
 			t.Fatalf("%s 不是 Ctrl＋標點：%+v", k, snap)
 		}
@@ -106,10 +109,11 @@ func TestCtrlPunctKeepsNeuralChoice(t *testing.T) {
 		s := neuralSession(&calls)
 		typeSyl(s, "ㄨㄛˇ")
 		typeSyl(s, "ㄐㄧㄥˇ")
-		if snap := key(s, tc.key); snap.Text() != "我井"+tc.want {
+		closed := autoClosed(tc.want)
+		if snap := key(s, tc.key); snap.Text() != "我井"+tc.want+closed {
 			t.Fatalf("%s 之後：%q", tc.key, snap.Text())
 		}
-		if commit := key(s, proto.KeyEnter).Commit; commit != "我井"+tc.want {
+		if commit := key(s, proto.KeyEnter).Commit; commit != "我井"+tc.want+closed {
 			t.Fatalf("%s 之後 Enter 送出 %q", tc.key, commit)
 		}
 	}

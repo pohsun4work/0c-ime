@@ -281,7 +281,7 @@ func (s *Session) cycleChoices(c *candState) (ids []int, at int) {
 	at = -1
 	for id := range c.items {
 		text := c.items[id].Entry.Surface
-		if _, flip := c.flips[id]; flip || c.keyLiterals[id] != "" || c.rawZhuyin(id) || c.literal && !fullWidthSymbol(text) {
+		if _, flip := c.flips[id]; flip || c.keyLiterals[id] != "" || c.rawZhuyin(id) || c.symbols[id] || c.literal && !fullWidthSymbol(text) {
 			continue
 		}
 		if text == current && at < 0 {

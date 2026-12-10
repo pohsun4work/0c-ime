@@ -20,7 +20,7 @@ func TestUnreachableKeysStayAsTyped(t *testing.T) {
 		{"nm\n", "nm"},
 		{"v\n", "ㄒ"},
 		{"ji\n", "ㄨㄛ"},
-		{"e(", "e("},
+		{"e(", "e()"},
 		{"e\tKP2\te", "e2e"},
 		{"ji3npm ji3", "我npm 我"},
 	} {

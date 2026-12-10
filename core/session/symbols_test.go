@@ -119,7 +119,7 @@ func TestLiteralEditsAndLearningBoundaries(t *testing.T) {
 		t.Fatalf("中段替換符號：%+v", snap)
 	}
 	s.Handle(proto.Request{Type: proto.Cursor, To: 0})
-	if snap := key(s, "["); snap.Text() != "[我」吃" {
+	if snap := key(s, "["); snap.Text() != "[]我」吃" {
 		t.Fatalf("符號插入後應保留右方內容：%+v", snap)
 	}
 	key(s, proto.KeyBackspace)
@@ -191,10 +191,10 @@ func TestSuggestionAndLocksAfterLiteral(t *testing.T) {
 	s.model.LM.(*lm.Mem).SetUni("麻煩", 0.01)
 	key(s, "[")
 	snap := typeSyl(s, "ㄇㄚˊ")
-	if snap.Suggestion != "麻煩" {
+	if snap.Suggestion != "麻煩" || snap.SuggestedText() != "[麻煩]" {
 		t.Fatalf("符號後仍應補全：%+v", snap)
 	}
-	if snap = key(s, proto.KeyTab); snap.Text() != "[麻煩" {
+	if snap = key(s, proto.KeyTab); snap.Text() != "[麻煩]" || snap.Cursor.Rune != 3 {
 		t.Fatalf("補全鎖定位置應含符號位移：%+v", snap)
 	}
 	key(s, "]")
