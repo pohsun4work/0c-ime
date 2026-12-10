@@ -1203,6 +1203,15 @@ impl TextService_Impl {
         }
     }
 
+    fn composing_chars(&self) -> usize {
+        let st = self.state.borrow();
+        if st.composing {
+            st.session.english_state.preedit.iter().map(|s| s.text.chars().count()).sum()
+        } else {
+            0
+        }
+    }
+
     /// 每次按鍵重新確認欄位；阻擋路徑不記錄鍵碼、不連線／重播引擎。
     fn allowed(&self, ctx: Option<&ITfContext>) -> bool {
         let (secure, client, ui_less, flags) = {
@@ -1624,6 +1633,7 @@ impl ITfTextInputProcessor_Impl for TextService_Impl {
         crate::guarded("Deactivate", || {
             let ctx = self.focused_context();
             self.finish(ctx.as_ref(), "commit");
+            crate::stall::flush();
             self.forget_candidates();
             click::forget(self);
             let (tm, tid, cookie) = {
@@ -1699,6 +1709,7 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
     fn OnSetFocus(&self, foreground: BOOL) -> windows_core::Result<()> {
         crate::guarded("OnSetFocus", || {
             if !foreground.as_bool() {
+                crate::stall::flush();
                 {
                     let mut st = self.state.borrow_mut();
                     st.reset_shift();
@@ -1740,6 +1751,7 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
                 return Ok(false.into());
             }
             let vk = wparam.0 as u32;
+            let _timing = crate::stall::begin("測試", vk, || self.composing_chars());
             self.observe_shift(vk, lparam.0);
             if self.commit_before_host_key(pic.as_ref(), vk, lparam.0, true) {
                 zdebug!("OnTestKeyDown vk={} -> 攔下重排", vk);
@@ -1806,6 +1818,7 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             if !self.allowed(pic.as_ref()) {
                 return Ok(false.into());
             }
+            let _timing = crate::stall::begin("按下", vk, || self.composing_chars());
             self.observe_shift(vk, lparam.0);
             self.commit_before_host_key(pic.as_ref(), vk, lparam.0, false);
             self.learn_mode(vk);

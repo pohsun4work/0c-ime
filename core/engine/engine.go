@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/0c-biggo/0c-ime/core/english"
 	"github.com/0c-biggo/0c-ime/core/fuzzy"
@@ -39,6 +40,8 @@ type Engine struct {
 	KeepRedundantKeys     bool                // 「重複按的注音當成一次」關閉時由宿主設定（P6）。
 	English               *english.Dictionary // nil uses the authored prototype vocabulary.
 	EnglishPack           string              // host-supplied pack version for diagnostics; empty means prototype.
+	// OnHeld 在請求以外的操作放開引擎鎖後收到操作名稱與佔了多久；宿主在開始服務前設定，nil 不回報。
+	OnHeld                func(name string, held time.Duration)
 	CandidateBeforeCursor bool
 	CandidateColumns      int
 	Preview02             bool // 0.2.0 的功能（#128）；0.2.0 起宿主一律打開，零值時行為與沒有這些功能時相同（測試用）
@@ -77,8 +80,7 @@ func New(lex lexicon.Source, sys lm.System) *Engine {
 func (e *Engine) IdleKeys() string { return session.IdleKeys() }
 
 func (e *Engine) OpenSession() uint64 {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	defer e.lock("開 session")()
 	e.next++
 	e.sessions[e.next] = session.New(e.Model)
 	e.sessions[e.next].Rerank = e.Rerank
@@ -111,8 +113,7 @@ func (e *Engine) OpenSession() uint64 {
 // InitialEnglish 回報新 session 開始時的模式（#160）：SharedMode 時是目前共用的模式，否則是 StartEnglish。
 // 外殼在還沒送出按鍵前據此顯示中／英、決定第一個按鍵要不要攔。
 func (e *Engine) InitialEnglish() bool {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	defer e.lock("查開始模式")()
 	return e.initialEnglish()
 }
 
@@ -139,8 +140,7 @@ func (e *Engine) initShared() {
 // PrunePersonalIfDue 在引擎鎖內清理個人資料中衰減到不影響排序的項目，每日至多一次
 // （personal.Model.PruneIfDue）；宿主在存檔前呼叫。
 func (e *Engine) PrunePersonalIfDue() (personal.PruneStats, bool) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	defer e.lock("存檔前清理")()
 	return e.Model.PruneIfDue()
 }
 
@@ -148,8 +148,7 @@ func (e *Engine) PrunePersonalIfDue() (personal.PruneStats, bool) {
 // 復原複本一起放掉（否則復原會把清掉的詞放回來），每個輸入框也丟掉清除前打的前文、正在組字的那段送出時不學。
 // 自訂詞彙不動。宿主之後要立刻存檔，磁碟上的 user.json 才會跟著清空。
 func (e *Engine) ResetPersonal() {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	defer e.lock("清除學習紀錄")()
 	e.Model.ResetStore()
 	clear(e.learnedUndo)
 	e.learnedUndo = nil
@@ -160,22 +159,19 @@ func (e *Engine) ResetPersonal() {
 
 // PersonalSnapshot 在引擎鎖內複製個人資料，讓宿主在鎖外存檔，不跟提交同時讀寫 map。
 func (e *Engine) PersonalSnapshot() *personal.Store {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	defer e.lock("存檔前複製")()
 	return e.Model.Store.Clone()
 }
 
 // Session 回傳指定的 session，供同行程的宿主（CLI、測試）調整選項。
 func (e *Engine) Session(id uint64) *session.Session {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	defer e.lock("取 session")()
 	return e.sessions[id]
 }
 
 // Sessions 回報 session 數與其中正在組字的數量（引擎交接與健康查詢用；不含文字）。
 func (e *Engine) Sessions() (total, composing int) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	defer e.lock("數 session")()
 	for _, s := range e.sessions {
 		total++
 		if s.Composing() {
@@ -186,17 +182,52 @@ func (e *Engine) Sessions() (total, composing int) {
 }
 
 func (e *Engine) CloseSession(id uint64) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	defer e.lock("關 session")()
 	delete(e.sessions, id)
 	delete(e.modeSeen, id)
 	delete(e.modeLocal, id)
 }
 
+func (e *Engine) lock(name string) func() {
+	e.mu.Lock()
+	if e.OnHeld == nil {
+		return e.mu.Unlock
+	}
+	locked := time.Now()
+	return func() {
+		held := time.Since(locked)
+		e.mu.Unlock()
+		e.OnHeld(name, held)
+	}
+}
+
 // Do 處理一個已解碼的請求。
 func (e *Engine) Do(id uint64, req proto.Request) (proto.Snapshot, error) {
+	snap, _, err := e.DoTimed(id, req)
+	return snap, err
+}
+
+type Timing struct {
+	Wait   time.Duration
+	Locked time.Time
+	Hold   time.Duration
+}
+
+func (e *Engine) DoTimed(id uint64, req proto.Request) (snap proto.Snapshot, t Timing, err error) {
+	asked := time.Now()
 	e.mu.Lock()
-	defer e.mu.Unlock()
+	t.Locked = time.Now()
+	t.Wait = t.Locked.Sub(asked)
+	defer func() {
+		t.Hold = time.Since(t.Locked)
+		e.mu.Unlock()
+	}()
+	snap, err = e.do(id, req)
+	return snap, t, err
+}
+
+// do 需持有 e.mu。
+func (e *Engine) do(id uint64, req proto.Request) (proto.Snapshot, error) {
 	s, ok := e.sessions[id]
 	if !ok {
 		return proto.Snapshot{}, fmt.Errorf("session %d 不存在", id)

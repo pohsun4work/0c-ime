@@ -36,9 +36,21 @@ pub fn debug_enabled() -> bool {
     })
 }
 
+pub fn epoch_ms() -> u128 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)
+}
+
 pub fn log(msg: &str) {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
-    let line = format!("{} pid={} {}\n", now, std::process::id(), msg);
+    lines(&[msg]);
+}
+
+pub fn lines(msgs: &[impl AsRef<str>]) {
+    if msgs.is_empty() {
+        return;
+    }
+    let now = epoch_ms();
+    let pid = std::process::id();
+    let line: String = msgs.iter().map(|m| format!("{} pid={} {}\n", now, pid, m.as_ref())).collect();
     if let Some(p) = path() {
         if let Ok(meta) = std::fs::metadata(&p) {
             if meta.len() > MAX_BYTES {

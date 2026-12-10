@@ -1,6 +1,7 @@
 //! 0c-server 的 named pipe 用戶端：4 位元組小端序長度＋JSON 的訊框（bridge/ipc）。
 //! 每次 I/O 都用 overlapped 加逾時：server 卡住時放棄連線並讓外殼放行按鍵，不得卡住宿主。
 use std::path::PathBuf;
+use std::time::Instant;
 
 use serde_json::Value;
 use windows::Win32::Foundation::{
@@ -399,34 +400,66 @@ impl Client {
 
     /// 送出一個 Envelope 並讀回 Reply。連線失敗回傳 None，並關閉連線（下次呼叫會重連）。
     pub fn call(&mut self, envelope: &Value) -> Option<Value> {
-        if !self.connect() {
+        let mut t = crate::stall::Call {
+            label: call_label(envelope),
+            ..Default::default()
+        };
+        let reply = self.timed_call(envelope, &mut t);
+        t.engine = reply
+            .as_ref()
+            .and_then(|r| r["engine_us"].as_f64())
+            .map(|us| us / 1000.0);
+        crate::stall::call(t);
+        reply
+    }
+
+    fn fail(&mut self, t: &mut crate::stall::Call, stage: &'static str, msg: &str) -> Option<Value> {
+        t.failed = Some(stage);
+        zlog!("{}", msg);
+        self.close_after_failure();
+        None
+    }
+
+    pub(crate) fn timed_call(&mut self, envelope: &Value, t: &mut crate::stall::Call) -> Option<Value> {
+        let mut stage = Instant::now();
+        let connected = self.connect();
+        t.connect = lap(&mut stage);
+        if !connected {
+            t.failed = Some("連線");
             return None;
         }
-        let bytes = frame(envelope)?;
-        let h = self.handle?;
-        if !write_all(h, &bytes, IO_TIMEOUT_MS) {
-            zlog!("call: 寫入失敗，斷線");
-            self.close_after_failure();
+        let Some((bytes, h)) = frame(envelope).zip(self.handle) else {
+            t.failed = Some("訊框");
             return None;
+        };
+        let written = write_all(h, &bytes, IO_TIMEOUT_MS);
+        t.write = lap(&mut stage);
+        if !written {
+            return self.fail(t, "寫入", "call: 寫入失敗，斷線");
         }
         let mut hdr = [0u8; 4];
-        if !read_all(h, &mut hdr, IO_TIMEOUT_MS) {
-            zlog!("call: 讀取失敗，斷線");
-            self.close_after_failure();
-            return None;
+        let answered = read_all(h, &mut hdr, IO_TIMEOUT_MS);
+        t.wait = lap(&mut stage);
+        if !answered {
+            return self.fail(t, "等回應", "call: 讀取失敗，斷線");
         }
         let n = u32::from_le_bytes(hdr);
         if n > MAX_FRAME {
+            t.failed = Some("長度");
             self.close();
             return None;
         }
         let mut buf = vec![0u8; n as usize];
-        if !read_all(h, &mut buf, IO_TIMEOUT_MS) {
-            self.close_after_failure();
-            return None;
+        let read = read_all(h, &mut buf, IO_TIMEOUT_MS);
+        t.read = lap(&mut stage);
+        if !read {
+            return self.fail(t, "讀內容", "call: 讀取內容失敗，斷線");
         }
         match serde_json::from_slice::<Value>(&buf) {
             Ok(v) => {
+                if v["ok"].as_bool() != Some(true) {
+                    t.failed = Some("拒絕");
+                }
                 if v["ok"].as_bool() == Some(false) && v["error"].as_str() == Some("引擎正在切換") {
                     // 此回覆表示請求完全未執行，重試不會重複提交。
                     // 只設定一次期限；持續拒絕不能無限延長宿主等待。
@@ -439,10 +472,26 @@ impl Client {
                 Some(v)
             }
             Err(_) => {
+                t.failed = Some("格式");
                 self.close();
                 None
             }
         }
+    }
+}
+
+fn lap(stage: &mut Instant) -> f64 {
+    let ms = crate::stall::elapsed_ms(*stage);
+    *stage = Instant::now();
+    ms
+}
+
+/// 請求的種類（op，handle 再加請求種類），都是協定名稱、不含文字。
+fn call_label(envelope: &Value) -> String {
+    let op = envelope["op"].as_str().unwrap_or("?");
+    match envelope["req"]["type"].as_str() {
+        Some(kind) => format!("{} {}", op, kind),
+        None => op.to_string(),
     }
 }
 

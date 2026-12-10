@@ -92,8 +92,7 @@ func (e *Engine) learnedOp(req VocabRequest, resp *VocabResponse) error {
 // ExpireLearnedUndo 清掉超過 learnedUndoTTL 的復原複本。使用者操作完不再動「靈犀學到的」頁時，
 // 複本不會等到下一次操作才放掉；宿主（0c-server）定時呼叫。沒有複本時只拿一下鎖。
 func (e *Engine) ExpireLearnedUndo() {
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	defer e.lock("放掉復原複本")()
 	e.expireLearnedUndo()
 }
 

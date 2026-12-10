@@ -116,8 +116,8 @@ func TestForgetSchedulesPersistenceWithoutCommit(t *testing.T) {
 	saves := 0
 	srv := &Server{Engine: toyEngine(t), OnCommit: func() { saves++ }}
 	sessions := map[uint64]bool{}
-	id := srv.do(Envelope{Op: OpOpen, Version: proto.Version}, sessions, new(bool)).Session
-	r := srv.do(Envelope{Op: OpHandle, Session: id, Req: &proto.Request{Type: proto.Forget, Word: "麻婆豆腐"}}, sessions, new(bool))
+	id := srv.do(Envelope{Op: OpOpen, Version: proto.Version}, sessions, new(bool), new(Timing)).Session
+	r := srv.do(Envelope{Op: OpHandle, Session: id, Req: &proto.Request{Type: proto.Forget, Word: "麻婆豆腐"}}, sessions, new(bool), new(Timing))
 	if !r.OK || saves != 1 || !srv.Engine.Model.Store.Tombstones["麻婆豆腐"] {
 		t.Fatalf("刪除後即使沒有再提交文字，也必須排程保存 tombstone：%+v saves=%d", r, saves)
 	}
@@ -129,11 +129,11 @@ func TestLearnedOpsSaveLearningData(t *testing.T) {
 	srv := &Server{Engine: toyEngine(t), OnCommit: func() { commits++ }, OnForget: func() { forgets++ }, OnVocab: func() { vocabs++ }}
 	srv.Engine.Model.Store.Readings["麻婆豆腐\tㄇㄚˊ ㄆㄛˊ ㄉㄡˋ ㄈㄨˇ"] = true
 	sessions := map[uint64]bool{}
-	r := srv.do(Envelope{Op: OpVocab, Vocab: &engine.VocabRequest{Op: engine.VocabUnlearn, Texts: []string{"麻婆豆腐"}}}, sessions, new(bool))
+	r := srv.do(Envelope{Op: OpVocab, Vocab: &engine.VocabRequest{Op: engine.VocabUnlearn, Texts: []string{"麻婆豆腐"}}}, sessions, new(bool), new(Timing))
 	if !r.OK || r.Vocab.Undo == 0 || commits != 1 || forgets != 1 || vocabs != 0 {
 		t.Fatalf("%+v commits=%d forgets=%d vocabs=%d", r.Vocab, commits, forgets, vocabs)
 	}
-	r = srv.do(Envelope{Op: OpVocab, Vocab: &engine.VocabRequest{Op: engine.VocabLearnedUndo, Undo: r.Vocab.Undo}}, sessions, new(bool))
+	r = srv.do(Envelope{Op: OpVocab, Vocab: &engine.VocabRequest{Op: engine.VocabLearnedUndo, Undo: r.Vocab.Undo}}, sessions, new(bool), new(Timing))
 	if !r.OK || !r.Vocab.OK || commits != 2 || forgets != 2 || vocabs != 0 {
 		t.Fatalf("%+v commits=%d forgets=%d vocabs=%d", r.Vocab, commits, forgets, vocabs)
 	}
@@ -292,16 +292,16 @@ func TestDrainWaitsForCompositionThenDisconnects(t *testing.T) {
 func TestDrainTimeoutKeepsServing(t *testing.T) {
 	srv := &Server{Engine: toyEngine(t), DrainTimeout: 200 * time.Millisecond, OnDrained: func() { t.Error("must not drain") }}
 	sessions := map[uint64]bool{}
-	open := srv.do(Envelope{Op: OpOpen, Version: proto.Version}, sessions, new(bool))
-	srv.do(Envelope{Op: OpHandle, Session: open.Session, Req: &proto.Request{Type: proto.Key, Key: "a"}}, sessions, new(bool))
-	if start := false; srv.do(Envelope{Op: OpDrain}, sessions, &start).OK && start {
+	open := srv.do(Envelope{Op: OpOpen, Version: proto.Version}, sessions, new(bool), new(Timing))
+	srv.do(Envelope{Op: OpHandle, Session: open.Session, Req: &proto.Request{Type: proto.Key, Key: "a"}}, sessions, new(bool), new(Timing))
+	if start := false; srv.do(Envelope{Op: OpDrain}, sessions, &start, new(Timing)).OK && start {
 		srv.runDrain()
 	}
 	time.Sleep(500 * time.Millisecond)
-	if h := srv.do(Envelope{Op: OpHealth}, sessions, new(bool)); h.Info["draining"] != "false" {
+	if h := srv.do(Envelope{Op: OpHealth}, sessions, new(bool), new(Timing)); h.Info["draining"] != "false" {
 		t.Fatalf("after timeout the server must resume: %v", h.Info)
 	}
-	if r := srv.do(Envelope{Op: OpHandle, Session: open.Session, Req: &proto.Request{Type: proto.Key, Key: "8"}}, sessions, new(bool)); !r.OK {
+	if r := srv.do(Envelope{Op: OpHandle, Session: open.Session, Req: &proto.Request{Type: proto.Key, Key: "8"}}, sessions, new(bool), new(Timing)); !r.OK {
 		t.Fatalf("still serving: %+v", r)
 	}
 }
@@ -311,12 +311,12 @@ func TestOpenAndHealthRefreshRuntimeInfo(t *testing.T) {
 	srv := &Server{Engine: toyEngine(t), Info: map[string]string{"version": "test", "neural_startup_state": "enabled"},
 		RuntimeInfo: func() map[string]string { return map[string]string{"selection_state": state} }}
 	sessions := map[uint64]bool{}
-	open := srv.do(Envelope{Op: OpOpen, Version: proto.Version}, sessions, new(bool))
+	open := srv.do(Envelope{Op: OpOpen, Version: proto.Version}, sessions, new(bool), new(Timing))
 	if open.Info["selection_state"] != "loading" || open.Info["version"] != "test" {
 		t.Fatalf("open runtime info: %v", open.Info)
 	}
 	state = "fallback"
-	health := srv.do(Envelope{Op: OpHealth}, sessions, new(bool))
+	health := srv.do(Envelope{Op: OpHealth}, sessions, new(bool), new(Timing))
 	if health.Info["selection_state"] != "fallback" || health.Info["neural_startup_state"] != "enabled" {
 		t.Fatalf("health must refresh availability and preserve startup info: %v", health.Info)
 	}
@@ -331,7 +331,7 @@ func TestSettingsApplyWaitsForAllSessionsBeyondDrainTimeout(t *testing.T) {
 	drained := make(chan struct{})
 	srv := &Server{Engine: toyEngine(t), DrainTimeout: 20 * time.Millisecond, OnDrained: func() { close(drained) }}
 	sessions := map[uint64]bool{}
-	call := func(env Envelope) Reply { return srv.do(env, sessions, new(bool)) }
+	call := func(env Envelope) Reply { return srv.do(env, sessions, new(bool), new(Timing)) }
 	var ids []uint64
 	for range 2 {
 		id := call(Envelope{Op: OpOpen, Version: proto.Version}).Session
@@ -339,7 +339,7 @@ func TestSettingsApplyWaitsForAllSessionsBeyondDrainTimeout(t *testing.T) {
 		call(Envelope{Op: OpHandle, Session: id, Req: &proto.Request{Type: proto.Key, Key: "a"}})
 	}
 	start := false
-	if r := srv.do(Envelope{Op: OpApplySettings}, sessions, &start); !r.OK || !start {
+	if r := srv.do(Envelope{Op: OpApplySettings}, sessions, &start, new(Timing)); !r.OK || !start {
 		t.Fatal(r)
 	}
 	srv.runDrain()

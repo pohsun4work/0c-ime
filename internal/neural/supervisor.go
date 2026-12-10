@@ -62,15 +62,15 @@ func openSupervisedAsync(c Config, load func(Config) (Manifest, error), open fun
 func (s *Supervisor) Options() rerank.Options { return s.manifest.options(s) }
 
 func (s *Supervisor) Score(r rerank.Request) ([]float64, error) {
-	return s.call(func(w *Worker) ([]float64, error) { return w.Score(r) })
+	return s.call("score", func(w *Worker) ([]float64, error) { return w.Score(r) })
 }
 
 func (s *Supervisor) ScoreTexts(r rerank.TextsRequest, deadline time.Duration) ([]float64, error) {
-	return s.call(func(w *Worker) ([]float64, error) { return w.ScoreTexts(r, deadline) })
+	return s.call("texts", func(w *Worker) ([]float64, error) { return w.ScoreTexts(r, deadline) })
 }
 
 // call 把請求交給目前的 worker；worker 因這次請求停用時在背景重啟。
-func (s *Supervisor) call(score func(*Worker) ([]float64, error)) ([]float64, error) {
+func (s *Supervisor) call(kind string, score func(*Worker) ([]float64, error)) ([]float64, error) {
 	s.mu.Lock()
 	w := s.current
 	if w == nil {
@@ -78,6 +78,9 @@ func (s *Supervisor) call(score func(*Worker) ([]float64, error)) ([]float64, er
 		s.total.Unavailable++
 		s.maybeRestart()
 		s.mu.Unlock()
+		if s.cfg.Observe != nil {
+			s.cfg.Observe(Observation{Kind: kind, Start: time.Now(), Err: ErrUnavailable})
+		}
 		return nil, ErrUnavailable
 	}
 	s.mu.Unlock()
