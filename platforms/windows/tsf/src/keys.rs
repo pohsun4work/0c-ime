@@ -440,9 +440,6 @@ impl ShiftTap {
     pub fn pending(&self) -> bool {
         self.down
     }
-    pub fn first_key(&self) -> bool {
-        self.down && self.solo
-    }
     /// 現在放開是否算單按（不看時間、不改變狀態）；用來決定要不要向引擎查設定。mouse：當下的 [`mouse_state`]。
     pub fn solo(&self, modified: bool, mouse: u16) -> bool {
         self.down && self.solo && !modified && mouse == self.mouse && mouse >> 8 == 0
@@ -533,21 +530,6 @@ mod tests {
         assert!(!paste(0x56, false, false, false, false), "V");
         assert!(!paste(0x56, true, false, true, false), "Ctrl+Alt+V");
         assert!(!paste(0x56, true, false, false, true), "Win+Ctrl+V");
-    }
-
-    #[test]
-    fn shift_first_key() {
-        let mut tap = ShiftTap::default();
-        assert!(!tap.first_key(), "沒按 Shift");
-        tap.observe(true, false, false, 0, 0);
-        assert!(tap.first_key(), "剛按下 Shift");
-        tap.observe(true, true, false, 10, 0);
-        assert!(tap.first_key(), "Shift 自動連發");
-        tap.observe(false, false, false, 20, 0);
-        assert!(!tap.first_key(), "按過別的鍵");
-        tap = ShiftTap::default();
-        tap.observe(true, false, true, 0, 0);
-        assert!(!tap.first_key(), "Ctrl 按著時按 Shift");
     }
 
     #[test]
