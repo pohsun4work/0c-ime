@@ -1105,14 +1105,14 @@ fn imm32_complete_reports_by_cuas_only_when_cuas_ended_it() {
     plain_keyboard();
     h.view_is_app();
     h.zhuyin("ji3");
-    assert_eq!(h.service.complete_via_cuas(Some(&h.ctx), app_hwnd()), Completed::ByCuas, "相容層終止了組字");
+    assert_eq!(h.service.complete_via_cuas(Some(&h.ctx), app_hwnd(), false), Completed::ByCuas, "相容層終止了組字");
     let Some(mut h) = open_zhuyin(TS_SS_TRANSITORY) else { return };
     plain_keyboard();
     h.view_is_app();
     h.cuas.silent_end.set(true);
     h.zhuyin("ji3");
     assert_eq!(
-        h.service.complete_via_cuas(Some(&h.ctx), app_hwnd()),
+        h.service.complete_via_cuas(Some(&h.ctx), app_hwnd(), false),
         Completed::BySelf,
         "組字狀態是別的路徑清掉的，不是相容層終止的"
     );

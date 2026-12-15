@@ -33,10 +33,8 @@ func (s *Session) hoshiSymbolKey(k string) bool {
 		return false
 	}
 	switch {
-	case s.fullWidth && fullWidthSymbolKeys[k] != "":
-		s.insertStyleLiteral(fullWidthSymbolKeys[k])
 	case s.fullWidth:
-		s.insertStyleLiteral(s.fullWidthText(k))
+		s.insertStyleLiteral(s.symbolKeyText(k))
 	case k == "`":
 		s.insertStyleLiteral(k)
 	default:
@@ -46,6 +44,13 @@ func (s *Session) hoshiSymbolKey(k string) bool {
 }
 
 var fullWidthSymbolKeys = map[string]string{"<": "《", ">": "》", "_": "——"}
+
+func (s *Session) symbolKeyText(k string) string {
+	if g := fullWidthSymbolKeys[k]; g != "" {
+		return g
+	}
+	return s.fullWidthText(k)
+}
 
 // 前兩組是微軟新注音 Ctrl+[ ] 打的【】按 ↓ 的清單（2026-10-29 實測，照畫面上的順序；微軟 Ctrl+] 按數字選到的跟畫面不一致，不照抄）
 var symbolLists = [][]string{

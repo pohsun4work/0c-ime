@@ -65,35 +65,15 @@ func fullWidthASCII(k string) string {
 // styleKey 處理按鍵規則（inputstyle.Rules）與照微軟的標點、全形。字寬是 session 的狀態，不是設定。
 func (s *Session) styleKey(k string) (handled bool, commit string, done bool) {
 	if k == proto.KeyShiftSpace {
-		switch s.InputStyle.ShiftSpace {
-		case "fullwidth":
-			if !s.english {
-				s.flushMixed() // 混打切換前打的英數照切換前的字寬定案（全形時混打的英數打全形，insertMixedLiteral）
-			}
-			s.fullWidth = !s.fullWidth
-			return true, "", true
-		case "space":
-			if s.cand != nil {
-				s.cand.cursor = (s.candidatePage() + 1) % s.pages() * s.pageSize()
-				return true, "", true
-			}
-			if !s.composing() {
-				return true, " ", true
-			}
-			if s.cursor == len(s.syls) {
-				return true, s.commit() + " ", true
-			}
-			s.insertStyleLiteral(" ")
-			return true, "", true
-		case "single":
-			s.openCandidates(1)
-			return s.composing(), "", true
-		default:
-			return s.composing(), "", true
+		commit := ""
+		if s.english {
+			commit = s.endEnglishWord()
+		} else {
+			s.flushMixed()
 		}
+		s.fullWidth = !s.fullWidth
+		return true, commit, true
 	}
-	// English autocomplete suggestions are advisory: a printable full-width
-	// key ends that pending word without accepting its highlighted completion.
 	if s.fullWidth && s.english && s.cand != nil && s.cand.english {
 		if r := []rune(k); len(r) == 1 && unicode.IsPrint(r[0]) {
 			s.cand = nil
@@ -166,11 +146,11 @@ func (s *Session) styleKey(k string) (handled bool, commit string, done bool) {
 	if s.english && microsoftRawPunctuation(k) {
 		if s.fullWidth {
 			if s.englishWord && len(s.syls) == 0 {
-				return true, s.commit() + s.fullWidthText(k), true
+				return true, s.commit() + s.symbolKeyText(k), true
 			}
 			// Microsoft keeps wide punctuation as marked text even in English
 			// mode; unlike wide letters/digits it can still be cancelled.
-			s.insertStyleLiteral(s.fullWidthText(k))
+			s.insertStyleLiteral(s.symbolKeyText(k))
 			return true, "", true
 		}
 		if s.englishWord {
@@ -184,15 +164,16 @@ func (s *Session) styleKey(k string) (handled bool, commit string, done bool) {
 		return true, "", true
 	}
 	if s.fullWidth && s.english {
+		if englishLetter(k) && s.EnglishAutocomplete && (s.englishWord || s.englishCanStart() || s.englishCanStartInComposition()) {
+			return false, "", false
+		}
 		if s.englishWord && len(s.syls) == 0 {
-			// Wide English has no completions: a word pending from half-width
-			// typing ends as typed instead of staying marked (#233).
-			return true, s.commit() + s.fullWidthText(k), true
+			return true, s.commit() + s.symbolKeyText(k), true
 		}
 		if !s.composing() {
-			return true, s.fullWidthText(k), true
+			return true, s.symbolKeyText(k), true
 		}
-		s.insertStyleLiteral(s.fullWidthText(k))
+		s.insertStyleLiteral(s.symbolKeyText(k))
 		return true, "", true
 	}
 	if s.english {

@@ -1,9 +1,8 @@
 // Package inputstyle 是按鍵規則：使用者可在設定改的幾個按鍵操作。核心與宿主共用同一份值；不含平台 I/O。
 package inputstyle
 
-// Rules 是按鍵規則，值見下面的常數。零值是各項的第一個值（Shift＋空白不動作、候選窗的 Tab 切換字詞長度…），每頁 10 個候選。
+// Rules 是按鍵規則，值見下面的常數。零值是各項的第一個值（候選窗的 Tab 切換字詞長度…），每頁 10 個候選。
 type Rules struct {
-	ShiftSpace          string
 	CandidateTab        string
 	CandidateSpace      string
 	CandidateEnter      string
@@ -14,10 +13,6 @@ type Rules struct {
 
 // 設定可選的值。
 const (
-	ShiftSpaceDisabled   = "disabled"   // Shift＋空白不動作
-	ShiftSpaceFullWidth  = "fullwidth"  // 切換全半形（含英數）
-	ShiftSpaceSpace      = "space"      // 插入空白
-	ShiftSpaceSingle     = "single"     // 開單字候選
 	CandidateTabLength   = "length"     // 切換字詞長度
 	CandidateTabGrid     = "grid"       // 展開多排候選
 	CandidateTabNext     = "next"       // 移到下一個候選

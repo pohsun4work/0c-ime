@@ -160,7 +160,7 @@ pub(crate) fn window_digit_before(hwnd: HWND) -> (Option<bool>, &'static str) {
 /// 基底是 comctl32 第 6 版 EDIT 的衍生控制項，它回的是衍生類別自己的名稱：有 `Application.EnableVisualStyles()` 的
 /// WinForms 程式（Visual Studio 範本的預設）裡 TextBox、MaskedTextBox 是 `WindowsForms10.EDIT.app.0.…`
 /// （.14 Windows 11 25H2 實測，64、32 位元相同），照名稱認，見 [`edit_class_name`]。
-unsafe fn is_system_edit(hwnd: HWND) -> bool {
+pub(crate) unsafe fn is_system_edit(hwnd: HWND) -> bool {
     let mut name = [0u16; 256]; // 類別名稱最長 256 個字，WinForms 的約 40 個字
     let len = RealGetWindowClassW(hwnd, &mut name) as usize;
     edit_class_name(&String::from_utf16_lossy(&name[..len.min(name.len())]))

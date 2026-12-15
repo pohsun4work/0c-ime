@@ -43,6 +43,7 @@ mod stall;
 mod tone;
 mod ui;
 mod uielement;
+mod wrap;
 
 static DLL_INSTANCE: AtomicIsize = AtomicIsize::new(0);
 /// 活著的 COM 物件（TextService、ClassFactory、edit session、顯示屬性物件）與 LockServer 的數量；

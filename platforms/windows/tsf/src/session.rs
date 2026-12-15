@@ -48,6 +48,9 @@ pub struct Snapshot {
     pub notices: Vec<String>,
     /// Tab 提示要換的那段從組字的第幾個字開始（顯示字元）；小視窗對齊那段開頭（anchor_utf16）。
     pub suggestion_start: Option<usize>,
+    /// commit 請求帶 on 時組字區的游標在 commit 裡的位置（UTF-16）
+    pub commit_caret: Option<usize>,
+    pub wrap: Option<(String, String)>,
 }
 
 impl Snapshot {
@@ -278,12 +281,6 @@ impl Session {
 
     pub fn english(&self) -> bool {
         self.english
-    }
-
-    /// 設定的 Shift＋空白有動作（切全半形、插入空白、開單字候選）時送 ShiftSpace；跟 idle_key 用同一份快取。
-    pub fn style_shift_space(&mut self) -> bool {
-        let _ = self.idle_key("");
-        matches!(self.idle_info.as_ref().and_then(|v| v["shift_space"].as_str()), Some("fullwidth" | "space" | "single"))
     }
 
     /// 沒在組字時這個鍵要不要交給引擎（見 idle_key_from）。TestKeyDown 只查設定，不送按鍵：答錯時 WPF 會掉鍵，
@@ -597,6 +594,8 @@ fn parse(reply: &Value) -> Snapshot {
     s.english_pending = j["english_pending"].as_bool().unwrap_or(false);
     s.english_can_start = j["english_can_start"].as_bool().unwrap_or(false);
     s.suggestion_start = j["suggestion_edit"]["start"].as_u64().map(|n| n as usize);
+    s.commit_caret = j["commit_caret"].as_u64().map(|n| n as usize);
+    s.wrap = j["wrap"]["open"].as_str().zip(j["wrap"]["close"].as_str()).map(|(o, c)| (o.to_string(), c.to_string()));
     if let Some(notices) = j["notices"].as_array() {
         s.notices = notices
             .iter()
@@ -996,8 +995,7 @@ mod tests {
     }
 
     // #278：Shift＋空白切全形後，TestKeyDown 的預檢（idle_key、full_width_keypad）要跟引擎實際的處理一致：
-    // 說要吃卻回未處理，WPF 會掉鍵；說不吃，@ # * 就交給應用程式打成半形。ZUIN_TEST_FULL_WIDTH_PIPE 是
-    // settings.json 有 shift_space=fullwidth 的獨立引擎。
+    // 說要吃卻回未處理，WPF 會掉鍵；說不吃，@ # * 就交給應用程式打成半形。ZUIN_TEST_FULL_WIDTH_PIPE 是獨立引擎。
     #[test]
     fn full_width_preflight_matches_the_engine() {
         let Ok(pipe) = std::env::var("ZUIN_TEST_FULL_WIDTH_PIPE") else {
@@ -1635,7 +1633,7 @@ mod tests {
         assert_eq!(server.finish(), 0);
     }
 
-    /// 套用設定時會重啟的假引擎：health／open 回報 Shift 與 Shift＋空白的設定（`on` 時開著）。`test_restart` 模擬
+    /// 套用設定時會重啟的假引擎：health／open 回報 Shift 的設定（`on` 時開著）。`test_restart` 模擬
     /// 引擎存檔退出、以新設定再起來：回覆讀完後關掉這條連線、設定換成相反的值，下一條連線是「新的引擎」。
     /// 永遠有一個管道在等連線。
     struct RestartingServer {
@@ -1701,7 +1699,6 @@ mod tests {
                             let info = json!({
                                 "left_shift": enabled.to_string(),
                                 "right_shift": enabled.to_string(),
-                                "shift_space": if enabled { "fullwidth" } else { "disabled" },
                                 "start_mode": "zhuyin",
                                 "initial_mode": "zhuyin",
                                 "mode_memory": "native",
@@ -1739,19 +1736,12 @@ mod tests {
 
     #[test]
     fn first_style_modifier_after_handoff_uses_replacement_capabilities() {
-        for first in ["shift", "space"] {
-            let server = RestartingServer::new(false);
-            let mut s = Session::with_client(Client::with_pipe(&server.name));
-            assert!(!s.style_shift_space());
-            assert!(!s.shift_config().toggles(crate::keys::Side::Left));
-            for enabled in [true, false] {
-                server.restart(&mut s);
-                let actual = match first {
-                    "shift" => s.shift_config().toggles(crate::keys::Side::Left),
-                    _ => s.style_shift_space(),
-                };
-                assert_eq!(actual, enabled, "first {first} after handoff");
-            }
+        let server = RestartingServer::new(false);
+        let mut s = Session::with_client(Client::with_pipe(&server.name));
+        assert!(!s.shift_config().toggles(crate::keys::Side::Left));
+        for enabled in [true, false] {
+            server.restart(&mut s);
+            assert_eq!(s.shift_config().toggles(crate::keys::Side::Left), enabled, "first shift after handoff");
         }
     }
 }

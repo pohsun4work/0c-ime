@@ -26,7 +26,6 @@ func styleDo(t *testing.T, e *Engine, id uint64, r proto.Request) proto.Snapshot
 
 func TestStyleWidthIsolatedAcrossEngineSessions(t *testing.T) {
 	e := testEngine()
-	e.InputStyle.ShiftSpace = inputstyle.ShiftSpaceFullWidth
 	e.SharedMode = true
 	e.StartEnglish = true
 	a, b := e.OpenSession(), e.OpenSession()

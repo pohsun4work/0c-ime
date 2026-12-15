@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/0c-biggo/0c-ime/core/inputstyle"
 	"github.com/0c-biggo/0c-ime/core/proto"
 )
 
@@ -12,7 +11,6 @@ import (
 // 答案必須跟 session 實際的處理一致：說要吃卻回未處理，WPF 會掉鍵；說不吃，@ # * 就交給應用程式打成半形。
 func TestIdleKeysMatchFullWidthSession(t *testing.T) {
 	e := testEngine()
-	e.InputStyle.ShiftSpace = inputstyle.ShiftSpaceFullWidth
 	e.Preview02 = true
 	keys := e.IdleKeys()
 	fullWidthSession := func() uint64 {
@@ -43,7 +41,6 @@ func TestIdleKeysMatchFullWidthSession(t *testing.T) {
 // Shift＋空白切全形（#278）：@ # * + 與數字鍵盤都打全形，跟半形一樣先留在組字區，Enter 送出。
 func TestFullWidthIdleSymbolsStayInComposition(t *testing.T) {
 	e := testEngine()
-	e.InputStyle.ShiftSpace = inputstyle.ShiftSpaceFullWidth
 	e.EnglishAutocomplete, e.Preview02 = true, true
 	for k, want := range map[string]string{"@": "＠", "*": "＊", "#": "＃", "+": "＋", "KP1": "１", "KP*": "＊"} {
 		id := e.OpenSession()

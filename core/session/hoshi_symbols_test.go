@@ -22,7 +22,7 @@ func candTexts(snap proto.Snapshot) []string {
 }
 
 func TestCtrlBracketFollowsMicrosoft(t *testing.T) {
-	s := hoshiSymbolSession()
+	s := newSession()
 	if snap := key(s, proto.KeyCtrlBracketLeft); !snap.Handled || snap.Text() != "「」" || snap.Cursor.Rune != 1 {
 		t.Fatalf("Ctrl+[：%+v", snap)
 	}
@@ -39,14 +39,14 @@ func TestCtrlBracketFollowsMicrosoft(t *testing.T) {
 	if got := candTexts(key(s, proto.KeyDown)); len(got) < 2 || got[0] != "】" || got[1] != "」" {
 		t.Fatalf("】 ↓：%v", got)
 	}
-	s = hoshiSymbolSession()
+	s = newSession()
 	if snap := key(s, proto.KeyCtrlBraceLeft); snap.Text() != "【】" {
 		t.Fatalf("Ctrl+Shift+[：%+v", snap)
 	}
 	if got := candTexts(key(s, proto.KeyDown)); !slices.Equal(got, []string{"【", "「", "『", "〔", "︹", "︻", "﹁", "﹃", "﹝", "［", "｢"}[:len(got)]) || len(got) < 5 {
 		t.Fatalf("Ctrl+Shift+[ ↓：%v", got)
 	}
-	s = hoshiSymbolSession()
+	s = newSession()
 	if snap := key(s, proto.KeyCtrlLess); snap.Text() != "《》" {
 		t.Fatalf("Ctrl+Shift+,：%+v", snap)
 	}
@@ -65,7 +65,7 @@ func TestDollarDownListsCurrencies(t *testing.T) {
 
 // [ 打半形，↓ 第一個是 [、第二個是 「。
 func TestBracketHalfwidthThenCorner(t *testing.T) {
-	s := hoshiSymbolSession()
+	s := newSession()
 	typeSyl(s, "ㄨㄛˇ")
 	if snap := key(s, "["); snap.Text() != "我[]" {
 		t.Fatalf("[：%+v", snap)
@@ -77,7 +77,7 @@ func TestBracketHalfwidthThenCorner(t *testing.T) {
 
 // ` 打 `，全形時打 ‵；不是前導鍵。
 func TestBacktickIsLiteral(t *testing.T) {
-	s := hoshiSymbolSession()
+	s := newSession()
 	if snap := key(s, "`"); !snap.Handled || snap.Text() != "`" || snap.Candidates != nil {
 		t.Fatalf("`：%+v", snap)
 	}
@@ -94,7 +94,7 @@ func TestBacktickIsLiteral(t *testing.T) {
 // 明確打的符號沒在組字時也留在組字區；不參與組字。
 func TestExplicitSymbolsStayInComposition(t *testing.T) {
 	for _, k := range []string{"$", "@", "[", "<", "?", "`", "\\"} {
-		s := hoshiSymbolSession()
+		s := newSession()
 		if snap := key(s, k); !snap.Handled || snap.Commit != "" || snap.Text() != k+autoClosed(k) {
 			t.Errorf("%q：%+v", k, snap)
 		}
@@ -103,14 +103,14 @@ func TestExplicitSymbolsStayInComposition(t *testing.T) {
 		}
 	}
 	// 符號夾在注音中間不黏到注音上。（測試詞庫只有少數字；規格的 ji3 $ wu0␣、$su3 在真引擎 eval 驗）
-	s := hoshiSymbolSession()
+	s := newSession()
 	for _, k := range []string{"j", "i", "3", "$", "j", "i", "3"} {
 		key(s, k)
 	}
 	if snap := key(s, proto.KeyEnter); snap.Commit != "我$我" {
 		t.Fatalf("ji3 $ ji3：%+v", snap)
 	}
-	s = hoshiSymbolSession()
+	s = newSession()
 	for _, k := range []string{"$", "j", "i", "3"} {
 		key(s, k)
 	}
@@ -119,7 +119,7 @@ func TestExplicitSymbolsStayInComposition(t *testing.T) {
 	}
 	// 錢符號後面的數字照數字留；隔了別的鍵就照常組字。
 	for _, tc := range []struct{ keys, want string }{{"$20 ", "$20 "}, {"$2.5", "$2.5"}, {"ji3$ji3", "我$我"}} {
-		s := hoshiSymbolSession()
+		s := newSession()
 		mixedType(s, tc.keys)
 		if snap := key(s, proto.KeyEnter); snap.Commit != tc.want {
 			t.Errorf("%q：%+v", tc.keys, snap)
@@ -139,7 +139,7 @@ func TestFullWidthMixedInput(t *testing.T) {
 		{"don't ", "ｄｏｎ’ｔ　"}, // 照微軟逐字轉：' 是 ’、^ 是 ︿
 		{"x^2 ", "ｘ︿２　"},
 	} {
-		s := hoshiSymbolSession()
+		s := newSession()
 		key(s, proto.KeyShiftSpace)
 		mixedType(s, tc.keys)
 		if snap := key(s, proto.KeyEnter); snap.Commit != tc.want {

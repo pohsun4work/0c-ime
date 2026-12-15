@@ -21,7 +21,7 @@ const (
 	Close      = "close"      // 關閉候選，保留組字
 	Accept     = "accept"     // 接受 Tab 補全
 	Complete   = "complete"   // Word：接受補全（觸控：候選列上的補全詞）；未打完的注音先不打聲調就完成，補全仍是 Word 才接受
-	Commit     = "commit"     // 外殼替使用者結束組字（失焦、換輸入法等）：送出已組好的字，未打完的注音不送（#322）；帶 Word（觸控）時送出外殼畫面上的這句，解出來不同時照這串字重新斷詞，對不齊就不送（Handled false）
+	Commit     = "commit"     // 外殼替使用者結束組字（失焦、換輸入法等）：送出已組好的字，未打完的注音不送（#322）；帶 Word（觸控）時送出外殼畫面上的這句，解出來不同時照這串字重新斷詞，對不齊就不送（Handled false）；On：回報 CommitCaret（貼上）
 	Cancel     = "cancel"     // 放棄組字，不學習
 	Forget     = "forget"     // Word：撤銷與該詞有關的學習
 	Fix        = "fix"        // To、Length、Word：把從 To 起 Length 個音節直接固定成 Word，不必先開候選（觸控從句首清單點詞）
@@ -33,6 +33,7 @@ const (
 	Mode       = "mode"       // On：設定中英模式（true 為英文）；外殼重連後用它還原模式
 	Toggle     = "toggle"     // 中英模式切換（單按 Shift）；Restore 見 Request
 	Display    = "display"    // 外殼可呈現的欄數；1 表示原生直排。
+	Wrap       = "wrap"       // Key：沒在組字、文件有反白時打的鍵；是會配對的開括號就回 Wrap，不改組字
 )
 
 // 輸入模式。
@@ -66,12 +67,12 @@ const (
 )
 
 // Ctrl＋標點（#168）：中文模式按 Ctrl＋, 打「，」等全形標點。Key 為 CtrlPrefix 加上不按 Ctrl 時這一鍵產生的字元
-// （Ctrl+Shift+/ 是 "Ctrl+?"、Ctrl+Shift+1 是 "Ctrl+!"）。外殼只在引擎回報 ctrl_punctuation=true、而且在中文模式時
+// （Ctrl+Shift+/ 是 "Ctrl+?"、Ctrl+Shift+1 是 "Ctrl+!"）。外殼只在中文模式時
 // 送這些鍵，其他 Ctrl 組合鍵照舊交給應用程式；引擎在設定關閉或英文模式時回 handled=false，外殼照一般快捷鍵處理
 // （先送出組字再交給應用程式，#106）。
 //
 // #231 加了 Ctrl+Shift+; ( ) 的 "Ctrl+:"、"Ctrl+("、"Ctrl+)"。舊引擎不認得，外殼只在引擎的 ctrl_punctuation_keys
-// （CtrlPunctKeys）列了這個字元時才送；最早的六個鍵只看 ctrl_punctuation（舊引擎沒有 ctrl_punctuation_keys）。
+// （CtrlPunctKeys）列了這個字元時才送。
 const (
 	CtrlPrefix       = "Ctrl+"
 	KeyCtrlComma     = "Ctrl+," // ，
@@ -243,9 +244,16 @@ type Snapshot struct {
 	Cursor              CursorPos       `json:"cursor"`               //
 	Suggestion          string          `json:"suggestion,omitempty"` // 小視窗的 Tab 提示：按 Tab 後那段變成的樣子（另 → 另外、png → ㄕㄣ）
 	SuggestionEdit      *SuggestionEdit `json:"suggestion_edit,omitempty"`
-	Candidates          *CandidateList  `json:"candidates,omitempty"` //
-	Notices             []string        `json:"notices,omitempty"`    //
-	Mode                string          `json:"mode"`                 // zhuyin 或 english
+	Candidates          *CandidateList  `json:"candidates,omitempty"`   //
+	Notices             []string        `json:"notices,omitempty"`      //
+	Mode                string          `json:"mode"`                   // zhuyin 或 english
+	CommitCaret         *int            `json:"commit_caret,omitempty"` // Commit 請求帶 On：組字區的游標在 Commit 裡的位置（UTF-16）
+	Wrap                *WrapPair       `json:"wrap,omitempty"`
+}
+
+type WrapPair struct {
+	Open  string `json:"open"`
+	Close string `json:"close"`
 }
 
 // SetSuggestion 設定 Tab 提示：組字區從 start 起 length 個字元按 Tab 後換成 text。

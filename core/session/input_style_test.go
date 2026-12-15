@@ -3,6 +3,7 @@ package session
 import (
 	"testing"
 
+	"github.com/0c-biggo/0c-ime/core/english"
 	"github.com/0c-biggo/0c-ime/core/inputstyle"
 	"github.com/0c-biggo/0c-ime/core/proto"
 )
@@ -32,15 +33,29 @@ func TestCustomCandidateSelectionAndCommit(t *testing.T) {
 	}
 }
 
-// fullWidthSession 是 Shift＋空白設成切換全半形的 session。
-func fullWidthSession() *Session {
-	s := newSession()
-	s.InputStyle.ShiftSpace = inputstyle.ShiftSpaceFullWidth
-	return s
+func TestFullWidthEnglishCompletes(t *testing.T) {
+	for _, en := range []bool{false, true} {
+		s := newSession()
+		s.EnglishAutocomplete = true
+		s.English = english.New([]english.Word{{Text: "help", Weight: 10}, {Text: "helped", Weight: 65}})
+		s.Handle(proto.Request{Type: proto.Mode, On: en})
+		key(s, proto.KeyShiftSpace)
+		var a proto.Snapshot
+		for _, r := range "hel" {
+			a = key(s, string(r))
+		}
+		if a.Text() != "ｈｅｌ" || a.Commit != "" {
+			t.Fatalf("英文模式=%v：%+v", en, a)
+		}
+		key(s, proto.KeyTab)
+		if a = key(s, proto.KeyEnter); a.Commit != "ｈｅｌｐｅｄ" {
+			t.Fatalf("英文模式=%v Tab：%+v", en, a)
+		}
+	}
 }
 
 func TestMicrosoftWidthIsStateAndIncludesEnglish(t *testing.T) {
-	s := fullWidthSession()
+	s := newSession()
 	if a := key(s, proto.KeyShiftSpace); !a.FullWidth || a.Text() != "" || a.Commit != "" {
 		t.Fatalf("toggle: %+v", a)
 	}
@@ -91,9 +106,9 @@ func TestMicrosoftBacktickIsLiteralAndInlineUp(t *testing.T) {
 
 func TestMicrosoftObservedRawPunctuation(t *testing.T) {
 	for _, tc := range []struct{ key, zhWide, wide string }{
-		{"\\", "＼", "＼"}, {"'", "’", "’"}, {"\"", "＂", "＂"}, {"<", "《》", "＜"}, {">", "》", "＞"}, {"?", "？", "？"},
+		{"\\", "＼", "＼"}, {"'", "’", "’"}, {"\"", "＂", "＂"}, {"<", "《》", "《"}, {">", "》", "》"}, {"?", "？", "？"},
 	} {
-		s := fullWidthSession()
+		s := newSession()
 		if a := key(s, tc.key); !a.Handled || a.Commit != "" || a.Text() != tc.key {
 			t.Fatalf("halfwidth idle %q stays in composition: %+v", tc.key, a)
 		}
@@ -130,20 +145,18 @@ func TestMicrosoftRawPunctuationInComposition(t *testing.T) {
 
 func TestStyleLiteralPreservesPendingEnglishOrder(t *testing.T) {
 	for _, word := range []string{"h", "he"} {
-		s := fullWidthSession()
+		s := newSession()
 		s.EnglishAutocomplete = true
 		s.Handle(proto.Request{Type: proto.Mode, On: true})
 		for _, r := range word {
 			key(s, string(r))
 		}
-		key(s, proto.KeyShiftSpace)
-		// Wide English has no completions: the pending word ends as typed, in
-		// order, instead of keeping every later wide key marked (#233).
-		if a := key(s, "x"); a.Commit != word+"ｘ" || a.Text() != "" || a.Candidates != nil {
-			t.Fatalf("%q + wide x reordered or accepted completion: %+v", word, a)
+		if a := key(s, proto.KeyShiftSpace); a.Commit != word || a.Text() != "" || !a.FullWidth {
+			t.Fatalf("%q：切全形時照半形送出：%+v", word, a)
 		}
-		if a := key(s, "y"); a.Commit != "ｙ" || a.Text() != "" {
-			t.Fatalf("later wide key stayed marked: %+v", a)
+		key(s, "x")
+		if a := key(s, "?"); a.Commit != "ｘ？" || a.Text() != "" {
+			t.Fatalf("全形的字照全形補字、標點送出單字：%+v", a)
 		}
 	}
 }
@@ -157,7 +170,7 @@ func TestStyleLiteralPreservesMixedRun(t *testing.T) {
 		{"\\", "\\", false}, // 打到一半的英文收下 \（C:\Users，#233）
 		{"A", "A", false},   // Shift＋字母留在游標處
 	} {
-		s := fullWidthSession()
+		s := newSession()
 		var before proto.Snapshot
 		for _, r := range "hello" {
 			before = key(s, string(r))
@@ -177,9 +190,8 @@ func TestStyleLiteralPreservesMixedRun(t *testing.T) {
 }
 
 // ↑ 輪換字詞；沒開候選窗時 Shift＋Tab 吃掉不動作（只在候選窗反向切換字詞長度）。
-func TestUpCycleAndShiftSpaceInsertsSpace(t *testing.T) {
+func TestUpCycleAndBackTab(t *testing.T) {
 	s := newSession()
-	s.InputStyle.ShiftSpace = inputstyle.ShiftSpaceSpace
 	s.EscKeepComposition = true
 	typeSyl(s, "ㄐㄧㄥˇ")
 	if a := key(s, proto.KeyUp); a.Text() != "井" || a.Candidates != nil || a.Cursor.Rune != 1 {
@@ -190,15 +202,6 @@ func TestUpCycleAndShiftSpaceInsertsSpace(t *testing.T) {
 	}
 	if a := key(s, proto.KeyEscape); a.Text() != "井" {
 		t.Fatalf("Esc cleared completed word: %+v", a)
-	}
-	if a := key(s, proto.KeyShiftSpace); a.Commit != "井 " || a.FullWidth {
-		t.Fatalf("ShiftSpace: %+v", a)
-	}
-	typeSyl(s, "ㄨㄛˇ")
-	typeSyl(s, "ㄔ")
-	key(s, proto.KeyLeft)
-	if a := key(s, proto.KeyShiftSpace); a.Text() != "我 吃" || a.Commit != "" {
-		t.Fatalf("middle space: %+v", a)
 	}
 }
 

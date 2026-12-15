@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/0c-biggo/0c-ime/core/english"
-	"github.com/0c-biggo/0c-ime/core/inputstyle"
 	"github.com/0c-biggo/0c-ime/core/layout"
 	"github.com/0c-biggo/0c-ime/core/lexicon"
 	"github.com/0c-biggo/0c-ime/core/lm"
@@ -234,7 +233,6 @@ func TestJoinedSymbolBeforeDigitsStaysNumber(t *testing.T) {
 		}
 	}
 	s := numberWritingSession()
-	s.InputStyle.ShiftSpace = inputstyle.ShiftSpaceFullWidth
 	key(s, proto.KeyShiftSpace)
 	if got := mixedType(s, "03:00").Text(); got != "０３：００" {
 		t.Errorf("全形 03:00：%q", got)
