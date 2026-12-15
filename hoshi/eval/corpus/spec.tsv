@@ -239,3 +239,13 @@ sym-28	ji3(ji3{Backspace}{Backspace}	我)	P14：打過字再刪只刪開括號
 sym-29	ji3hk4g4{ShiftLeft}{ShiftLeft}(	我(測試)	P14：標示的範圍加括號
 sym-30	ru04w.6{Down}{pick:→}	→	P14：符號名稱的 ↓ 清單
 sym-31	283e.␣{Down}{pick:✓}	✓	P14：符號名稱的 ↓ 清單
+sym-32	ji3{Ctrl+<}{Down}{pick:〈}{Backspace}	我	P14.6：剛補完、只用 ↓ 換過符號，退格連閉括號一起刪
+sym-33	ji3({Down}{Escape}{Backspace}	我	P14.6：開了 ↓ 再 Esc 也不算其他鍵
+sym-34	{Ctrl+<}{Down}{pick:＜}	＜	P14.6：剛打完換成不配對的符號，拿掉補上的閉括號
+sym-35	{Ctrl+<}{Down}{pick:＜}{Down}{pick:《}	《》	P14.6：換回開括號補回閉括號
+sym-36	{Ctrl+<}{Up}{Up}{Up}	《》	P14.6：↑ 轉一圈 《→〈→＜→《
+sym-37	{Ctrl+<}hk4g4{Home}{Down}{pick:＜}	＜測試》	P14.6：打過字之後換成不配對的，閉括號不拿掉
+sym-38	{Ctrl+<}hk4g4{Home}{Down}{pick:＜}{Left}{Down}{pick:〈}	〈測試〉	P14.6：換回開括號又配回去，另一半跟著換
+sym-39	ji3{Ctrl+,}{Down}{pick:﹐}{Left}{Right}{Up}	我，	P14.6：↑ 照 ↓ 清單的順序（﹐ 的清單是 ﹐，、﹑）
+sym-40	ji3{Ctrl+'}{Down}{pick:′}	我′	P14.6：↓ 清單照鍵列（Ctrl+' 是 、‘’′）
+sym-41	ru04w.6{Down}{pick:→}{Down}{pick:↗}	↗	P14.6：符號名稱選出的符號再 ↓，列同一個名稱的符號

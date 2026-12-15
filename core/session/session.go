@@ -151,7 +151,8 @@ type Session struct {
 	untonedRun            *untonedRun         // 聲調選填時這一串連續打的注音鍵（#150），認「我的詞彙」的英文詞
 	literalKeys           map[int]string      // 照字面留下的符號位置 → 原按鍵，↓ 第二項可選回（#135 聲調符號、#190 混打的「，」「。」）
 	brackets              map[int]bracketTag  // 成對括號的位置 → 打它的鍵
-	justClosed            bool                // 上一鍵剛自動補上閉括號
+	altLists              map[int][]string    // 符號的位置 → 它的 ↓ 清單
+	justClosed            bool                // 剛自動補上閉括號，之後只在 ↓ 清單裡、用 ↑ 換過符號
 	retypeLiteral         bool                // 上一鍵剛把沒有字的音節原樣留下：緊接著的同類介音／韻母是在改它（#85）
 	// DocumentContextOff 由宿主依使用者設定：外殼送來的前文確認一律忽略，不以前文選字。
 	DocumentContextOff bool
@@ -286,7 +287,9 @@ func (s *Session) Handle(r proto.Request) proto.Snapshot {
 		if r.Type == proto.Backspace || r.Type == proto.Key && r.Key == proto.KeyBackspace && s.cand == nil && s.mark == nil {
 			s.dropAutoClose()
 		}
-		s.justClosed = false
+		if !s.keepsJustClosed(r) {
+			s.justClosed = false
+		}
 	}
 	if r.Type != proto.Key && r.Type != proto.Context && r.Type != proto.Display {
 		s.pendingToneKey = nil // 按鍵由 key 自己取出；其他操作之後的空白不再換成聲調符號（#135）
@@ -559,7 +562,7 @@ func (s *Session) plainKey(k string) (handled bool, commit string) {
 		}
 	}
 	if p, ok := proto.CtrlPunct(k); ok {
-		return s.ctrlPunct(p), ""
+		return s.ctrlPunct(k, p), ""
 	}
 	if s.english && s.EnglishAutocomplete {
 		if handled, commit, active := s.englishKey(k); active {
@@ -828,7 +831,7 @@ func (s *Session) plainKey(k string) (handled bool, commit string) {
 // ctrlPunct 處理 Ctrl＋標點（#168）：英文模式時不處理，外殼照一般快捷鍵先送出組字再交給應用程式。
 // 中文模式跟一般標點（Shift＋, 等）走同一條路：未打完的注音留成符號，標點插在游標處、留在組字區，沒在組字時也一樣。
 // 中英混打打到一半的英文先定案（Shift＋, 在原樣英文後是半形 <，Ctrl＋, 一律是全形）。候選開啟時同其他按鍵吃掉不動作。
-func (s *Session) ctrlPunct(p string) bool {
+func (s *Session) ctrlPunct(k, p string) bool {
 	if s.english {
 		return false
 	}
@@ -838,6 +841,7 @@ func (s *Session) ctrlPunct(p string) bool {
 	s.flushMixed()
 	s.insertPendingLiteral()
 	s.insertLiteral(p)
+	s.markKeySymbol(s.cursor-1, k)
 	return true
 }
 
@@ -1013,6 +1017,7 @@ func (s *Session) shiftLocks(at, delta int) {
 	s.shiftMixedKeys(at, delta)
 	s.literalKeys = shiftKeys(s.literalKeys, at, delta)
 	s.brackets = shiftKeys(s.brackets, at, delta)
+	s.altLists = shiftKeys(s.altLists, at, delta)
 	s.spatial = shiftKeys(s.spatial, at, delta)
 	s.shiftMixedOrigins(at, delta)
 	s.shiftLiterals(at, delta)
@@ -1368,6 +1373,10 @@ func (s *Session) openLiteralAt(pos int) {
 		keys := s.pendingLiterals[i].mixed.raw
 		s.openSymbols([]string{text.String(), keys}, start, end-start, false)
 		s.cand.keyLiterals = map[int]string{1: keys}
+		return
+	}
+	if list := s.altLists[start]; list != nil {
+		s.openSymbols(currentFirst(text.String(), list), start, end-start, false)
 		return
 	}
 	items := s.literalKeyAlternatives(literalAlternatives(text.String()), start, end-start)
@@ -1862,7 +1871,7 @@ func (s *Session) reset() {
 	s.mixedRevisits = nil
 	s.digitUndo, s.digitHeld = nil, nil
 	s.pendingToneKey, s.literalKeys = nil, nil
-	s.brackets, s.justClosed = nil, false
+	s.brackets, s.altLists, s.justClosed = nil, nil, false
 	s.toneKeyDone = ""
 	s.clearDocumentContext()
 	s.digitLeft = false

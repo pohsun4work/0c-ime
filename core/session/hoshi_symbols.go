@@ -1,11 +1,14 @@
 package session
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/0c-biggo/0c-ime/core/layout"
+	"github.com/0c-biggo/0c-ime/core/proto"
 )
 
 // fork 的符號規則（規格「符號」）：原則照微軟新注音，以下兩點優先於它。
@@ -34,7 +37,7 @@ func (s *Session) hoshiSymbolKey(k string) bool {
 	}
 	switch {
 	case s.fullWidth:
-		s.insertStyleLiteral(s.symbolKeyText(k))
+		s.insertKeySymbol(k)
 	case k == "`":
 		s.insertStyleLiteral(k)
 	default:
@@ -44,6 +47,12 @@ func (s *Session) hoshiSymbolKey(k string) bool {
 }
 
 var fullWidthSymbolKeys = map[string]string{"<": "《", ">": "》", "_": "——"}
+
+func (s *Session) insertKeySymbol(k string) {
+	text := s.symbolKeyText(k)
+	s.insertStyleLiteral(text)
+	s.markKeySymbol(s.cursor-utf8.RuneCountInString(text), k)
+}
 
 func (s *Session) symbolKeyText(k string) string {
 	if g := fullWidthSymbolKeys[k]; g != "" {
@@ -57,6 +66,55 @@ var symbolLists = [][]string{
 	runes("【「『〔︹︻﹁﹃﹝［｢"), runes("】」』〕︺︼﹂﹄﹞］｣"),
 	runes("《〈＜"), runes("》〉＞"),
 	runes("$＄€£¥₩"),
+}
+
+// keySymbolLists 的鍵是 Ctrl＋標點的鍵名，或全形時打的那個字元
+var keySymbolLists = func() map[string][]string {
+	out := map[string][]string{
+		proto.KeyCtrlComma: runes("，、﹐﹑"), proto.KeyCtrlPeriod: runes("。·‧﹒．"), proto.KeyCtrlSemicolon: runes("；﹔"), proto.KeyCtrlQuote: runes("、‘’′"),
+		proto.KeyCtrlBracketLeft: runes("「【『〔︹︻﹁﹃﹝［｢"), proto.KeyCtrlBraceLeft: runes("【「『〔︹︻﹁﹃﹝［｢"),
+		proto.KeyCtrlBracketRight: runes("」】』〕︺︼﹂﹄﹞］｣"), proto.KeyCtrlBraceRight: runes("】」』〕︺︼﹂﹄﹞］｣"),
+		proto.KeyCtrlParenLeft: runes("（〔【〈《［｛"), proto.KeyCtrlParenRight: runes("）〕】〉》］｝"),
+		"~": runes("～﹋﹌"), "@": runes("＠⊕⊙㊣﹫"), "#": runes("＃﹟"), "$": runes("＄$€£¥₩"), "%": runes("％﹪"), "^": runes("︿〈《︽﹤＜"),
+		"&": runes("＆﹠"), "*": runes("＊×※╳﹡"), "(": runes("（︵﹙"), ")": runes("）︶﹚"), "_": {"——", "—", "―", "─", "－", "＿", "←", "→", "_"},
+		"+": runes("＋±﹢"), "{": runes("｛︷﹛"), "}": runes("｝︸﹜"), "|": runes("｜↑↓∣∥︱︳︴"), "\"": {"＂"},
+		"=": runes("＝≒≠≡≦≧﹦"), "[": runes("［「【『〔︹︻﹁﹃﹝｢"), "]": runes("］」】』〕︺︼﹂﹄﹞｣"), "\\": runes("＼↖↘﹨"), "'": runes("’‘′‵、"),
+	}
+	for _, same := range [][]string{
+		{proto.KeyCtrlExclaim, "!", "！﹗"}, {proto.KeyCtrlColon, ":", "：︰﹕"}, {proto.KeyCtrlQuestion, "?", "？﹖"},
+		{proto.KeyCtrlLess, "<", "《〈＜"}, {proto.KeyCtrlGreater, ">", "》〉＞"},
+	} {
+		out[same[0]], out[same[1]] = runes(same[2]), runes(same[2])
+	}
+	return out
+}()
+
+var closeKeys = map[string]string{
+	proto.KeyCtrlBracketLeft: proto.KeyCtrlBracketRight, proto.KeyCtrlBraceLeft: proto.KeyCtrlBraceRight,
+	proto.KeyCtrlParenLeft: proto.KeyCtrlParenRight, proto.KeyCtrlLess: proto.KeyCtrlGreater,
+	"[": "]", "{": "}", "(": ")", "<": ">",
+}
+
+func (s *Session) markKeySymbol(at int, k string) {
+	if _, ctrl := proto.CtrlPunct(k); !ctrl && !s.fullWidth {
+		return
+	}
+	list := keySymbolLists[k]
+	if list == nil {
+		return
+	}
+	s.setSymbolList(at, list)
+	if k == "^" {
+		s.setBracket(at, bracketTag{key: '<', open: true, loose: true})
+	}
+}
+
+func (s *Session) setSymbolList(at int, list []string) {
+	s.altLists = maps.Clone(s.altLists) // 同 setBracket，不原地改
+	if s.altLists == nil {
+		s.altLists = map[int][]string{}
+	}
+	s.altLists[at] = list
 }
 
 // literalAlternatives 是組字區裡的符號 current 按 ↓ 的清單，第一項是它自己

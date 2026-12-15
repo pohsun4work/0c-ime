@@ -199,6 +199,7 @@ type syllableState struct {
 	mixedKeys       map[int]string
 	literalKeys     map[int]string
 	brackets        map[int]bracketTag
+	altLists        map[int][]string
 	mixedOrigins    map[int]mixedOrigin
 	displayed       map[int]string
 	rejected        []personal.RejectedSeg
@@ -207,14 +208,14 @@ type syllableState struct {
 
 // 插入、刪除都會換成新的切片與對照表，淺複製就足以還原。
 func (s *Session) saveSyllables() syllableState {
-	return syllableState{s.syls, s.cursor, s.locks, s.literals, s.pendingLiterals, s.mixedKeys, s.literalKeys, s.brackets, s.mixedOrigins, s.displayed,
+	return syllableState{s.syls, s.cursor, s.locks, s.literals, s.pendingLiterals, s.mixedKeys, s.literalKeys, s.brackets, s.altLists, s.mixedOrigins, s.displayed,
 		append([]personal.RejectedSeg(nil), s.rejected...), s.spatial}
 }
 
 func (s *Session) restoreSyllables(st syllableState) {
 	s.syls, s.cursor, s.locks, s.literals, s.pendingLiterals = st.syls, st.cursor, st.locks, st.literals, st.pendingLiterals
 	s.mixedKeys, s.literalKeys, s.brackets, s.mixedOrigins, s.displayed, s.rejected = st.mixedKeys, st.literalKeys, st.brackets, st.mixedOrigins, st.displayed, st.rejected
-	s.spatial = st.spatial
+	s.spatial, s.altLists = st.spatial, st.altLists
 }
 
 // completeDecodable 回報游標前剛收進的音節所在的一段（字面文字之間）能否解成完整的詞，

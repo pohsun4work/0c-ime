@@ -12,12 +12,15 @@ import (
 )
 
 type bracketTag struct {
-	key  byte // '[' '(' '<'
-	open bool
-	auto bool
+	key   byte // '[' '(' '<'
+	open  bool
+	auto  bool
+	loose bool // 現在是不配對的符號：不跟別的括號配，換回括號時照 key 找回另一半
 }
 
-const bracketOpens, bracketCloses = "([{「【『〔︹︻﹁﹃﹝［｢（〈《｛“‘", ")]}」】』〕︺︼﹂﹄﹞］｣）〉》｝”’"
+func (t bracketTag) autoClose() bool { return t.auto && !t.loose }
+
+const bracketOpens, bracketCloses = "([{「【『〔︹︻﹁﹃﹝［｢（〈《｛“‘︽", ")]}」】』〕︺︼﹂﹄﹞］｣）〉》｝”’︾"
 
 var bracketGlyphs = func() map[string]string {
 	pairs := map[string]string{}
@@ -77,6 +80,7 @@ func (s *Session) bracketKey(k string, key byte, open bool) (handled bool, commi
 	if open {
 		s.setBracket(s.cursor-1, bracketTag{key: key, open: true})
 		s.insertCloseGlyph(bracketGlyphs[text])
+		s.markKeySymbol(s.cursor-1, closeKeys[k])
 		s.setBracket(s.cursor-1, bracketTag{key: key, auto: true})
 		s.cursor--
 		s.justClosed = true
@@ -103,7 +107,7 @@ func (s *Session) closeBracket(key byte, text string) {
 		}
 	}
 	s.setBracket(s.cursor-1, bracketTag{key: key})
-	if tag := s.brackets[s.cursor]; tag.auto && tag.key == key {
+	if tag := s.brackets[s.cursor]; tag.autoClose() && tag.key == key {
 		s.eraseAt(s.cursor)
 	}
 }
@@ -121,7 +125,7 @@ func (s *Session) eraseAt(at int) {
 // bracketAt 的 kind：鍵打的是鍵，其他是 "glyph"＋開括號字形，兩種不能撞名
 func (s *Session) bracketAt(at int) (kind string, open, ok bool) {
 	if tag, ok := s.brackets[at]; ok {
-		return string(tag.key), tag.open, true
+		return string(tag.key), tag.open, !tag.loose
 	}
 	g := string(s.syls[at])
 	partner, paired := bracketGlyphs[g]
@@ -165,16 +169,26 @@ func (s *Session) scanBracket(from, step int, kind string, open bool) int {
 }
 
 // replaceBracket 要在選取替換 pos 之前呼叫；回傳的收尾在替換完成後呼叫
-func (s *Session) replaceBracket(pos int, text string) func() {
+// fresh：pos 是剛補完閉括號的開括號，之後只用 ↓、↑ 換過符號
+func (s *Session) replaceBracket(pos int, text string, fresh bool) func() {
 	old := string(s.syls[pos])
-	if _, ok := bracketGlyphs[old]; !ok {
+	tag, tagged := s.brackets[pos]
+	if _, ok := bracketGlyphs[old]; !ok && !tagged {
 		return func() {}
 	}
-	tag, tagged := s.brackets[pos]
+	open := isOpenGlyph(old)
 	at := s.matchingBracket(pos)
+	if tag.loose {
+		open = tag.open
+		if open {
+			at = s.scanBracket(pos+1, 1, string(tag.key), false)
+		} else {
+			at = s.scanBracket(pos-1, -1, string(tag.key), true)
+		}
+	}
 	partner, paired := bracketGlyphs[text]
-	if paired && isOpenGlyph(text) == isOpenGlyph(old) {
-		if at >= 0 && string(s.syls[at]) == bracketGlyphs[old] {
+	if paired && isOpenGlyph(text) == open {
+		if at >= 0 && (tag.loose || string(s.syls[at]) == bracketGlyphs[old]) {
 			s.syls = slices.Clone(s.syls) // 同 setBracket，不原地改
 			s.syls[at] = zhuyin.Syllable(partner)
 			s.path = slices.Clone(s.path)
@@ -190,26 +204,59 @@ func (s *Session) replaceBracket(pos int, text string) func() {
 		}
 		return func() {
 			if tagged {
+				tag.loose = false
 				s.setBracket(pos, tag)
+			}
+			if fresh && tag.open && at < 0 {
+				cursor := s.cursor
+				s.cursor = pos + 1
+				s.insertCloseGlyph(partner)
+				s.setBracket(pos+1, bracketTag{key: tag.key, auto: true})
+				if cursor > pos+1 {
+					cursor++
+				}
+				s.cursor = cursor
 			}
 		}
 	}
 	return func() {
-		if at >= 0 && s.brackets[at].auto {
+		if fresh && at >= 0 && s.brackets[at].autoClose() {
 			s.eraseAt(at)
+		}
+		if tagged {
+			tag.loose = true
+			s.setBracket(pos, tag)
 		}
 	}
 }
 
 func (s *Session) dropAutoClose() {
-	if s.justClosed && s.brackets[s.cursor].auto {
+	if s.justClosed && s.brackets[s.cursor-1].open && s.brackets[s.cursor].autoClose() {
 		s.eraseAt(s.cursor)
 	}
 }
 
+func (s *Session) keepsJustClosed(r proto.Request) bool {
+	switch {
+	case r.Type == proto.Select:
+		return s.cand != nil
+	case r.Type != proto.Key:
+		return false
+	case r.Key == proto.KeyDown || r.Key == proto.KeyUp:
+		return true
+	case s.cand == nil:
+		return false
+	}
+	switch r.Key {
+	case proto.KeyPageUp, proto.KeyPageDown, proto.KeyEscape, proto.KeyEnter, " ":
+		return true
+	}
+	return len(r.Key) == 1 && r.Key[0] >= '0' && r.Key[0] <= '9'
+}
+
 func (s *Session) typedEnd() int {
 	end := len(s.syls)
-	for end > s.cursor && s.brackets[end-1].auto {
+	for end > s.cursor && s.brackets[end-1].autoClose() {
 		end--
 	}
 	return end
@@ -233,6 +280,8 @@ func (s *Session) wrapMarked(k string, key byte) bool {
 	s.insertLiteral(open)
 	s.setBracket(start, bracketTag{key: key, open: true})
 	s.setBracket(end+1, bracketTag{key: key})
+	s.markKeySymbol(start, k)
+	s.markKeySymbol(end+1, closeKeys[k])
 	s.cursor = end + 2
 	return true
 }

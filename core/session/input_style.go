@@ -150,7 +150,7 @@ func (s *Session) styleKey(k string) (handled bool, commit string, done bool) {
 			}
 			// Microsoft keeps wide punctuation as marked text even in English
 			// mode; unlike wide letters/digits it can still be cancelled.
-			s.insertStyleLiteral(s.symbolKeyText(k))
+			s.insertKeySymbol(k)
 			return true, "", true
 		}
 		if s.englishWord {
@@ -173,7 +173,7 @@ func (s *Session) styleKey(k string) (handled bool, commit string, done bool) {
 		if !s.composing() {
 			return true, s.symbolKeyText(k), true
 		}
-		s.insertStyleLiteral(s.symbolKeyText(k))
+		s.insertKeySymbol(k)
 		return true, "", true
 	}
 	if s.english {
@@ -244,6 +244,9 @@ func (s *Session) cycleStyleCandidate() {
 	s.AdvanceAfterSelect, s.upPick = advance, false
 	// 全形符號的字數不一定一樣（——／—、……／…）：之後的輪換與游標照換上去的長度。
 	grown := len(s.syls) - before
+	if c.literal { // 括號換符號時補上、拿掉的閉括號不在這一格
+		grown = utf8.RuneCountInString(c.items[id].Entry.Surface) - length
+	}
 	c.length += grown
 	if cursor >= start+length {
 		cursor += grown

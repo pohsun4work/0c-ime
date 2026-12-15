@@ -74,7 +74,7 @@ func TestSymbolPairFollowsReplacement(t *testing.T) {
 	}
 }
 
-// Esc 取消不換；另一半換過之後 ↓ 照樣是它自己那一組。
+// Esc 取消不換；另一半換過之後 ↓ 照樣是打它的那顆鍵（Ctrl+)）的清單
 func TestSymbolPairEscapeAndFollowUp(t *testing.T) {
 	s := pairSession(t, 1, "(", "我", ")")
 	key(s, proto.KeyDown)
@@ -85,7 +85,7 @@ func TestSymbolPairEscapeAndFollowUp(t *testing.T) {
 	pickText(t, s, "《")
 	key(s, proto.KeyEnd)
 	snap := key(s, proto.KeyDown)
-	if snap.Candidates == nil || snap.Candidates.Items[0].Text != "》" || snap.Candidates.Items[1].Text != "〉" {
+	if snap.Candidates == nil || snap.Candidates.Items[0].Text != "》" || snap.Candidates.Items[1].Text != "）" {
 		t.Fatalf("換過的後半 ↓：%+v", snap.Candidates)
 	}
 	if s.model.Store.Total != 0 {

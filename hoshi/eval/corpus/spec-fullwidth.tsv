@@ -7,3 +7,7 @@ fw-03	{ShiftSpace}<	《》	P14：全形的 Shift+, 是《（微軟 ＜）
 fw-04	{ShiftSpace}_	——	P14：全形的 Shift+- 是 ——（微軟 ＿）
 fw-05	{ShiftSpace}{	｛｝	P14
 fw-06	{ShiftSpace}^	︿	P14
+fw-07	{ShiftSpace}^{Down}{pick:〈}	〈	P14.6：︿ ↓ 選出的 〈 不補閉括號
+fw-08	{ShiftSpace}^{Down}{pick:〈}hk4g4{Ctrl+>}	〈測試〉	P14.6：︿ ↓ 選出的 〈 由 Ctrl+Shift+. 配
+fw-09	{ShiftSpace}^{Down}{pick:︽}hk4g4{Ctrl+>}	︽測試︾	P14.6：︽ 配 ︾
+fw-10	{ShiftSpace}|{Down}{pick:∥}	∥	P14.6：全形 Shift+\ 的 ↓ 清單照鍵列
