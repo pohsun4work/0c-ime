@@ -44,8 +44,6 @@ func keywords(key string) []string {
 		return []string{"捲舌", "ㄕㄙ"}
 	case "fuzzy-en-eng":
 		return []string{"鼻音", "ㄣㄥ"}
-	case "shift-space":
-		return []string{"Space", "空格"}
 	case "candidate-space":
 		return []string{"Space", "空格", "翻頁"}
 	case "candidate-enter":

@@ -4,8 +4,8 @@
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyState, GetKeyboardState, ToUnicode, VK_BACK, VK_CAPITAL, VK_CONTROL,
     VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_F10, VK_F12,
-    VK_HOME, VK_LCONTROL, VK_LEFT, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_NEXT, VK_PRIOR, VK_RCONTROL, VK_RETURN, VK_RIGHT, VK_RMENU, VK_RSHIFT,
-    VK_RWIN, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
+    VK_HOME, VK_INSERT, VK_LCONTROL, VK_LEFT, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_NEXT, VK_PRIOR, VK_RCONTROL, VK_RETURN, VK_RIGHT, VK_RMENU, VK_RSHIFT,
+    VK_RWIN, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP, VK_V,
 };
 
 pub fn shift_down() -> bool {
@@ -190,6 +190,10 @@ pub fn reposts_after_commit(vk: u32, ctrl: bool, alt: bool, win: bool) -> bool {
         return false;
     }
     ctrl || (VK_F1.0 as u32..=VK_F12.0 as u32).contains(&vk)
+}
+
+pub fn paste(vk: u32, ctrl: bool, shift: bool, alt: bool, win: bool) -> bool {
+    !alt && !win && (ctrl && vk == VK_V.0 as u32 || shift && !ctrl && vk == VK_INSERT.0 as u32)
 }
 
 const MOD_ALT: u32 = 0x1;
@@ -436,6 +440,9 @@ impl ShiftTap {
     pub fn pending(&self) -> bool {
         self.down
     }
+    pub fn first_key(&self) -> bool {
+        self.down && self.solo
+    }
     /// 現在放開是否算單按（不看時間、不改變狀態）；用來決定要不要向引擎查設定。mouse：當下的 [`mouse_state`]。
     pub fn solo(&self, modified: bool, mouse: u16) -> bool {
         self.down && self.solo && !modified && mouse == self.mouse && mouse >> 8 == 0
@@ -450,6 +457,14 @@ impl ShiftTap {
         *self = Self::default();
         toggle
     }
+}
+
+pub fn is_ctrl(vk: u32) -> bool {
+    [VK_CONTROL, VK_LCONTROL, VK_RCONTROL].iter().any(|k| k.0 as u32 == vk)
+}
+
+pub fn is_enter(vk: u32) -> bool {
+    vk == VK_RETURN.0 as u32
 }
 
 /// 這個按鍵是左或右 Shift；都不是回傳 None。
@@ -506,6 +521,33 @@ mod tests {
         assert!(!reposts_after_commit(VK_CONTROL.0 as u32, true, false, false), "Ctrl 本身");
         assert!(!reposts_after_commit(VK_LCONTROL.0 as u32, true, false, false), "左 Ctrl 本身");
         assert!(reposts_after_commit(VK_F5.0 as u32, true, false, false), "Ctrl+F5");
+    }
+
+    #[test]
+    fn paste_keys() {
+        assert!(paste(0x56, true, false, false, false), "Ctrl+V");
+        assert!(paste(0x56, true, true, false, false), "Ctrl+Shift+V");
+        assert!(paste(0x2d, false, true, false, false), "Shift+Insert");
+        assert!(!paste(0x2d, true, false, false, false), "Ctrl+Insert 是複製");
+        assert!(!paste(0x2d, true, true, false, false), "Ctrl+Shift+Insert");
+        assert!(!paste(0x56, false, false, false, false), "V");
+        assert!(!paste(0x56, true, false, true, false), "Ctrl+Alt+V");
+        assert!(!paste(0x56, true, false, false, true), "Win+Ctrl+V");
+    }
+
+    #[test]
+    fn shift_first_key() {
+        let mut tap = ShiftTap::default();
+        assert!(!tap.first_key(), "沒按 Shift");
+        tap.observe(true, false, false, 0, 0);
+        assert!(tap.first_key(), "剛按下 Shift");
+        tap.observe(true, true, false, 10, 0);
+        assert!(tap.first_key(), "Shift 自動連發");
+        tap.observe(false, false, false, 20, 0);
+        assert!(!tap.first_key(), "按過別的鍵");
+        tap = ShiftTap::default();
+        tap.observe(true, false, true, 0, 0);
+        assert!(!tap.first_key(), "Ctrl 按著時按 Shift");
     }
 
     #[test]

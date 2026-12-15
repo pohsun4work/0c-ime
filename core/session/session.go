@@ -323,6 +323,8 @@ func (s *Session) Handle(r proto.Request) proto.Snapshot {
 	}
 	var commit string
 	var notices []string
+	var commitCaret *int
+	var wrap *proto.WrapPair
 	handled := true
 	predicted, predictedLeft := s.predictions, s.predictedLeft // 聯想詞只對緊接的選取有效
 	s.predictions, s.predictedLeft = nil, ""
@@ -392,8 +394,14 @@ func (s *Session) Handle(r proto.Request) proto.Snapshot {
 		if r.Word != "" {
 			commit, handled = s.commitShown(r.Word) // 觸控：送出畫面上的這句
 		} else {
-			commit = s.commitComposed()
+			var caret int
+			if commit, caret = s.commitComposed(r.On); r.On && commit != "" {
+				commitCaret = &caret
+			}
 		}
+	case proto.Wrap:
+		wrap = s.wrapPair(r.Key)
+		handled = wrap != nil
 	case proto.Cancel:
 		s.reset()
 	case proto.Unlearn:
@@ -415,10 +423,8 @@ func (s *Session) Handle(r proto.Request) proto.Snapshot {
 		notices = append(notices, "已撤銷與「"+r.Word+"」有關的學習")
 	case proto.Pause:
 		s.paused = r.On
-		if r.On && s.englishWord && len(s.syls) > 0 {
-			s.endEnglishInComposition() // 接在中文組字裡的英文字（#372）：變成一般文字，組字留著
-		} else if r.On && s.englishWord {
-			commit = s.commit()
+		if r.On {
+			commit = s.endEnglishWord()
 		}
 	case proto.Toggle, proto.Mode:
 		english := !s.english
@@ -453,6 +459,7 @@ func (s *Session) Handle(r proto.Request) proto.Snapshot {
 		s.notices = append(s.notices, hint) // 標示中每個快照都附說明（#123；三平台調查都沒有，最容易拉開差距）
 	}
 	snap.Handled, snap.Commit, snap.Notices = handled, commit, append(notices, s.notices...)
+	snap.Wrap, snap.CommitCaret = wrap, commitCaret
 	snap.PersonalChanged = s.paletteChanged || s.forgot
 	snap.VocabChanged, snap.Forgot = s.vocabChanged, s.forgot
 	s.notices, s.vocabChanged, s.forgot = nil, false, false
@@ -1748,10 +1755,30 @@ func (s *Session) accept() bool {
 // 的送出：已組好的字照常送出，未打完的注音丟掉，不當成文字留在文件裡（#322，
 // 同單按 Shift 切英文的 #90）。聲調選填時已是完整音節的注音照解碼送出（#150）；中英混打顯示成英文的暫存按鍵照畫面送出。
 // 使用者自己按 Enter 仍照畫面原樣送出（commit）。
-func (s *Session) commitComposed() string {
+// endEnglishWord 結束打到一半的英文字：接在中文組字裡的（#372）變成一般文字、組字留著，其他的送出。
+func (s *Session) endEnglishWord() string {
+	switch {
+	case !s.englishWord:
+		return ""
+	case len(s.syls) > 0:
+		s.endEnglishInComposition()
+		return ""
+	}
+	return s.commit()
+}
+
+func (s *Session) commitComposed(caret bool) (string, int) {
 	s.finishUntoned()
 	s.clearPendingZhuyin()
-	return s.commit()
+	if !caret {
+		return s.commit(), 0
+	}
+	shown := s.snapshot()
+	text := s.commit()
+	if shown.Text() != text {
+		return text, len(utf16.Encode([]rune(text)))
+	}
+	return text, shown.Cursor.UTF16
 }
 
 func (s *Session) commit() string {

@@ -11,10 +11,6 @@ import (
 	"github.com/0c-biggo/0c-ime/core/proto"
 )
 
-// hoshiSymbolSession 是 fork 寫死的符號行為（標點照微軟、所有符號鍵打半形、混打），
-// 加上 Shift＋空白切全形（實測有全形的例子）。
-func hoshiSymbolSession() *Session { return fullWidthSession() }
-
 type microsoftCase struct {
 	n, block, prefix, keys string
 	text, left             string
@@ -51,7 +47,7 @@ var shiftedKeys = strings.NewReplacer(",", "<", ".", ">", "/", "?", ";", ":", "'
 // Ctrl 組合鍵只送引擎認得的 Ctrl＋標點（中文模式），其餘組字中先送出組字再交給應用程式（#106）。
 // 最後按 Enter 直到沒有組字，回傳文件裡的文字與剩下的組字。
 func playMicrosoft(block, prefix, keys string) (text, left string) {
-	s := hoshiSymbolSession()
+	s := newSession()
 	var doc strings.Builder
 	press := func(k string) {
 		snap := key(s, k)
@@ -119,7 +115,7 @@ func microsoftDiffers(c microsoftCase) string {
 		return "英文模式的 Ctrl＋標點照官方交給應用程式"
 	case strings.HasPrefix(c.block, "zh") && slices.ContainsFunc(tokens, func(t string) bool { return strings.ContainsAny(t, "[]<>") && strings.HasPrefix(t, "C+") }):
 		return "Ctrl+[ ] 打「」、Ctrl+Shift+, . 打《》"
-	case c.block == "zh-full" && slices.ContainsFunc(tokens, func(t string) bool { return t == "<" || t == ">" || t == "_" }):
+	case strings.HasSuffix(c.block, "-full") && slices.ContainsFunc(tokens, func(t string) bool { return t == "<" || t == ">" || t == "_" }):
 		return "全形時單獨打的 < > _ 是《》——"
 	case strings.HasPrefix(c.block, "zh") && slices.ContainsFunc(tokens, func(t string) bool { return t == "[" || t == "(" || t == "{" }):
 		return "打開括號自動補上閉括號"

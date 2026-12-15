@@ -237,15 +237,20 @@ func (s *Session) wrapMarked(k string, key byte) bool {
 	return true
 }
 
+func (s *Session) wrapPair(k string) *proto.WrapPair {
+	if _, open, ok := s.bracketKeyOf(k); !ok || !open || s.english || s.composing() {
+		return nil
+	}
+	open := s.openGlyph(k)
+	return &proto.WrapPair{Open: open, Close: bracketGlyphs[open]}
+}
+
 func (s *Session) openGlyph(k string) string {
 	if p, ok := proto.CtrlPunct(k); ok {
 		return p
 	}
 	if s.fullWidth {
-		if g := fullWidthSymbolKeys[k]; g != "" {
-			return g
-		}
-		return s.fullWidthText(k)
+		return s.symbolKeyText(k)
 	}
 	return k
 }

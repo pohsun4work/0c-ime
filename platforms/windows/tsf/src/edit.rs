@@ -33,6 +33,7 @@ pub struct Apply {
     sink: ITfCompositionSink,
     composition: RefCell<Option<ITfComposition>>,
     commit: Vec<u16>,
+    commit_caret: Option<usize>, // None 是 commit 最後
     preedit: Vec<u16>,
     cursor: usize, // UTF-16 單位
     anchor: usize, // 小視窗對齊的位置（UTF-16，見 Snapshot::anchor_utf16）
@@ -132,8 +133,13 @@ unsafe fn text_ext(ctx: &ITfContext, ec: u32, range: &ITfRange) -> Result<RECT, 
 
 /// 組字範圍裡、從起點算 cursor 個 UTF-16 單位的插入點。
 unsafe fn composition_caret(ec: u32, comp: &ITfComposition, cursor: usize) -> windows_core::Result<ITfRange> {
-    // 複製一份再移動，不動到組字本身的範圍。
-    let caret = comp.GetRange()?.Clone()?;
+    range_caret(ec, &comp.GetRange()?, cursor)
+}
+
+/// 範圍裡、從起點算 cursor 個 UTF-16 單位的插入點。
+unsafe fn range_caret(ec: u32, range: &ITfRange, cursor: usize) -> windows_core::Result<ITfRange> {
+    // 複製一份再移動，不動到原本的範圍。
+    let caret = range.Clone()?;
     caret.Collapse(ec, TF_ANCHOR_START)?;
     let mut moved = 0i32;
     caret.ShiftEnd(ec, cursor as i32, &mut moved, std::ptr::null())?;
@@ -182,6 +188,19 @@ pub(crate) unsafe fn settle_terminated(ec: u32, range: &ITfRange, keep: &[u16]) 
 /// 組字範圍裡是否還是外殼最後顯示的組字（#322：宿主或別的路徑改過就不碰）。
 pub(crate) unsafe fn shows(ec: u32, range: &ITfRange, shown: &[u16]) -> bool {
     holds(ec, range, shown).unwrap_or(false)
+}
+
+pub(crate) unsafe fn select(ctx: &ITfContext, ec: u32, range: &ITfRange) -> windows_core::Result<()> {
+    let mut sel = TF_SELECTION {
+        range: ManuallyDrop::new(Some(range.clone())),
+        style: TF_SELECTIONSTYLE {
+            ase: TF_AE_NONE,
+            fInterimChar: false.into(),
+        },
+    };
+    let r = ctx.SetSelection(ec, std::slice::from_ref(&sel));
+    ManuallyDrop::drop(&mut sel.range);
+    r
 }
 
 /// 目前選取的插入點（空組字也能開 Emoji 選單，這時沒有組字範圍）。
@@ -351,6 +370,7 @@ pub fn apply(
         sink,
         composition: RefCell::new(composition),
         commit: snapshot.commit.encode_utf16().collect(),
+        commit_caret: snapshot.commit_caret,
         preedit: snapshot.text().encode_utf16().collect(),
         cursor: snapshot.cursor_utf16,
         anchor: snapshot.anchor_utf16(),
@@ -452,23 +472,6 @@ impl Apply {
         Ok(comp)
     }
 
-    unsafe fn select(
-        &self,
-        ec: u32,
-        range: &windows::Win32::UI::TextServices::ITfRange,
-    ) -> windows_core::Result<()> {
-        let mut sel = TF_SELECTION {
-            range: ManuallyDrop::new(Some(range.clone())),
-            style: TF_SELECTIONSTYLE {
-                ase: TF_AE_NONE,
-                fInterimChar: false.into(),
-            },
-        };
-        let r = self.ctx.SetSelection(ec, std::slice::from_ref(&sel));
-        ManuallyDrop::drop(&mut sel.range);
-        r
-    }
-
     /// 組字範圍的內容是否正好是提交文字（SetText 回報失敗時確認宿主到底寫了沒）。
     unsafe fn holds_commit(&self, ec: u32, range: &ITfRange) -> windows_core::Result<bool> {
         holds(ec, range, &self.commit)
@@ -544,10 +547,11 @@ impl Apply {
             self.committed.set(true);
             // 文字已在文件裡：放游標或結束組字失敗都只記錄，不讓整個 session 被當成失敗重來。
             self.step.set("commit.caret");
-            let placed = range.Clone().and_then(|caret| {
-                caret.Collapse(ec, TF_ANCHOR_END)?;
-                self.select(ec, &caret)
-            });
+            let placed = match self.commit_caret.filter(|&at| at < self.commit.len()) {
+                Some(at) => range_caret(ec, &range, at),
+                None => range.Clone().and_then(|caret| caret.Collapse(ec, TF_ANCHOR_END).map(|_| caret)),
+            }
+            .and_then(|caret| select(&self.ctx, ec, &caret));
             if let Err(e) = placed {
                 zlog!("提交後放置游標失敗：{}", e.code());
             }
@@ -563,7 +567,7 @@ impl Apply {
             range.SetText(ec, 0, &self.preedit)?;
             paint(&self.ctx, ec, &range, &self.styles, &self.attr_atoms, self.line)?;
             let caret = composition_caret(ec, &comp, self.cursor)?;
-            self.select(ec, &caret)?;
+            select(&self.ctx, ec, &caret)?;
             // 游標的螢幕座標：候選窗定位用，直接用剛放好的插入點。拿不到就記下原因，由外殼退回其他來源
             // 或等 OnLayoutChange。
             *self.caret.borrow_mut() = align(&self.ctx, ec, &comp, text_ext(&self.ctx, ec, &caret), self.anchor, self.cursor);
@@ -1300,6 +1304,18 @@ pub(crate) mod tests {
         drain(&doc);
         assert_eq!(text(&doc), "前你好ㄇ");
         assert!(applied.composition.is_some());
+    }
+
+    #[test]
+    fn paste_commit_puts_the_caret_inside() {
+        for (caret, want) in [(Some(1), 2), (None, 3), (Some(2), 3)] {
+            let (doc, ctx) = host(Sync::Run);
+            let snapshot = Snapshot { ok: true, handled: true, commit: "你好".into(), commit_caret: caret, ..Default::default() };
+            let sink: ITfCompositionSink = ComObject::new(NullSink).into_interface();
+            apply(&ctx, 1, None, sink, &snapshot, [0; ATTRS.len()], Line::Host, None, Rc::new(Cell::new(false)), false);
+            assert_eq!(text(&doc), "前你好");
+            assert_eq!(doc.caret.get(), want, "commit_caret={caret:?}");
+        }
     }
 
     /// 組字「ㄋㄧ」、游標在 cursor。

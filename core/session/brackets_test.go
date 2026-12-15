@@ -174,3 +174,66 @@ func TestClosingBracketKeepsKeyHandling(t *testing.T) {
 		t.Fatalf("標示後打 )：%+v", snap)
 	}
 }
+
+func TestCommitReportsCaret(t *testing.T) {
+	for _, tc := range []struct {
+		keys   []string
+		commit string
+		caret  int
+	}{
+		{[]string{"我", "想", proto.KeyLeft}, "我想", 1},
+		{[]string{"我", "("}, "我()", 2},
+		{[]string{"我", "想"}, "我想", 2},
+	} {
+		s := newSession()
+		bracketType(s, tc.keys...)
+		a := s.Handle(proto.Request{Type: proto.Commit, On: true})
+		if a.Commit != tc.commit || a.CommitCaret == nil || *a.CommitCaret != tc.caret {
+			t.Errorf("%v：%+v", tc.keys, a)
+		}
+	}
+}
+
+func TestCommitCaretOnlyWhenAsked(t *testing.T) {
+	s := newSession()
+	bracketType(s, "我", "(")
+	if a := s.Handle(proto.Request{Type: proto.Commit}); a.Commit != "我()" || a.CommitCaret != nil {
+		t.Fatalf("%+v", a)
+	}
+}
+
+func TestWrapPairFollowsKey(t *testing.T) {
+	for _, tc := range []struct {
+		key, open, close string
+		full             bool
+	}{
+		{"(", "(", ")", false},
+		{proto.KeyCtrlBracketLeft, "「", "」", false},
+		{proto.KeyCtrlLess, "《", "》", false},
+		{"[", "［", "］", true},
+		{"<", "《", "》", true},
+		{"<", "", "", false},
+		{")", "", "", false},
+		{"a", "", "", false},
+	} {
+		s := newSession()
+		if tc.full {
+			key(s, proto.KeyShiftSpace)
+		}
+		a := s.Handle(proto.Request{Type: proto.Wrap, Key: tc.key})
+		if tc.open == "" {
+			if a.Wrap != nil || a.Handled {
+				t.Errorf("%q 不配對：%+v", tc.key, a)
+			}
+			continue
+		}
+		if a.Wrap == nil || a.Wrap.Open != tc.open || a.Wrap.Close != tc.close || a.Text() != "" || a.Commit != "" {
+			t.Errorf("%q：%+v", tc.key, a)
+		}
+	}
+	s := newSession()
+	s.Handle(proto.Request{Type: proto.Mode, On: true})
+	if a := s.Handle(proto.Request{Type: proto.Wrap, Key: "("}); a.Wrap != nil {
+		t.Errorf("英文模式交給程式：%+v", a)
+	}
+}

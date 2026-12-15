@@ -360,7 +360,7 @@ func asciiOf(r rune) rune {
 
 // mixedLiteralText：insertMixedLiteral 插入 text 時畫面上的樣子（全形時混打照常，英數轉全形）。
 func (s *Session) mixedLiteralText(text string) string {
-	if s.fullWidth && !s.english {
+	if s.fullWidth {
 		return s.fullWidthText(text)
 	}
 	return text

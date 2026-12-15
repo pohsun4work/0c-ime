@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/0c-biggo/0c-ime/core/english"
-	"github.com/0c-biggo/0c-ime/core/inputstyle"
 	"github.com/0c-biggo/0c-ime/core/lexicon"
 	"github.com/0c-biggo/0c-ime/core/proto"
 	"github.com/0c-biggo/0c-ime/core/zhuyin"
@@ -314,7 +313,6 @@ func TestMixedRepairedReadingIsPendingZhuyin(t *testing.T) {
 // 全形時 Tab 提示跟換上去的一樣是全形。
 func TestMixedTabHintFollowsWidth(t *testing.T) {
 	s := swapSession()
-	s.InputStyle.ShiftSpace = inputstyle.ShiftSpaceFullWidth
 	key(s, proto.KeyShiftSpace)
 	snap := mixedType(s, "hel")
 	if after := key(s, proto.KeyTab); snap.Suggestion != "ｈｅｌｌｏ" || after.Text() != snap.Suggestion {

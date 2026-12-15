@@ -137,6 +137,10 @@ struct State {
     ui: UiClient,
     right_shift: keys::ShiftTap,
     left_shift: keys::ShiftTap,
+    /// Shift 按下後的第一個鍵。TestKeyDown 看過後 ShiftTap 已經不算單按，同一鍵再問（OnKeyDown、宿主重複問、自動重複）
+    /// 要靠這裡記的鍵沿用同一個答案
+    shift_first: Option<u32>,
+    ctrl_punct_held: bool,
     secure: bool,
     /// 以 TF_TMAE_UIELEMENTENABLEDONLY 啟用：宿主自行繪製候選（遊戲等，#86）。
     ui_less: bool,
@@ -278,10 +282,9 @@ fn drop_expired_notice(message: &mut UiMessage, age: Duration) -> bool {
 }
 
 impl State {
-    /// Shift＋空白照設定（Shift＋空白有動作時）送 ShiftSpace；預判和送鍵共用。
     fn styled_key(&mut self, vk: u32, lparam: isize, vocab: bool, english: bool) -> Option<String> {
         let key = keys::to_key(vk, lparam, vocab, english)?;
-        if key == " " && keys::shift_down() && self.session.style_shift_space() {
+        if key == " " && keys::shift_down() && self.shift_first == Some(vk) {
             return Some("ShiftSpace".into());
         }
         Some(key)
@@ -387,6 +390,8 @@ impl TextService {
                 ui: UiClient::new(),
                 right_shift: keys::ShiftTap::default(),
                 left_shift: keys::ShiftTap::default(),
+                shift_first: None,
+                ctrl_punct_held: false,
                 secure: false,
                 ui_less: false,
                 activate_flags: 0,
@@ -1054,6 +1059,10 @@ impl TextService_Impl {
 
     /// 結束目前組字（失焦、停用、交給 App 的快捷鍵前）：送 commit 或其他結束請求。應用程式自行終止組字見 settle_terminated。
     fn finish(&self, ctx: Option<&ITfContext>, kind: &str) {
+        self.finish_with(ctx, kind, false);
+    }
+
+    fn finish_with(&self, ctx: Option<&ITfContext>, kind: &str, paste: bool) {
         let (composing, completing) = {
             let st = self.state.borrow();
             (st.composing, st.completing.is_some())
@@ -1070,7 +1079,7 @@ impl TextService_Impl {
             .state
             .borrow_mut()
             .session
-            .handle(json!({"type": kind}));
+            .handle(json!({"type": kind, "on": paste}));
         self.present(ctx, &snapshot);
     }
 
@@ -1085,8 +1094,8 @@ impl TextService_Impl {
     /// 交給預設處理的程式則 post 成 WM_CHAR），程式因此能在這一鍵作用前看到。順序：引擎 commit（學習在這裡）→
     /// 組字區換成送出文字、不結束 → 進入 Completing 守衛 → `Cuas::complete`（會同步回呼外殼，不得持有 state 的借用）→
     /// 離開守衛 → 還在組字（相容層沒結束）就自己照快照結束。引擎沒回應退回一般送出，也不通知相容層。
-    fn complete_via_cuas(&self, ctx: Option<&ITfContext>, hwnd: HWND) -> Completed {
-        let snapshot = self.state.borrow_mut().session.handle(json!({"type": "commit"}));
+    fn complete_via_cuas(&self, ctx: Option<&ITfContext>, hwnd: HWND, paste: bool) -> Completed {
+        let snapshot = self.state.borrow_mut().session.handle(json!({"type": "commit", "on": paste}));
         if !snapshot.ok || snapshot.commit.is_empty() {
             // 引擎沒回應，或沒有東西可送：沒有可請相容層送出的字串。引擎已經收過 commit，不再重送一次
             // （引擎卡住時 UI 執行緒會多等一倍），只照快照收尾組字區。
@@ -1099,7 +1108,7 @@ impl TextService_Impl {
         let mut shown = snapshot.clone();
         shown.preedit = vec![crate::session::Segment { text: snapshot.commit.clone(), style: String::new() }];
         shown.commit = String::new();
-        shown.cursor_utf16 = snapshot.commit.encode_utf16().count();
+        shown.cursor_utf16 = snapshot.commit_caret.unwrap_or_else(|| snapshot.commit.encode_utf16().count());
         shown.candidates.clear();
         shown.candidate_notes.clear();
         shown.candidate_keys.clear();
@@ -1336,11 +1345,13 @@ impl TextService_Impl {
             return false;
         }
         // 要交給引擎的 Ctrl＋標點插進組字區，不先送出組字（#168）。
-        if keys::modifier_down() && self.state.borrow_mut().ctrl_punct_key(vk, lparam).is_some() {
+        if keys::modifier_down() && self.state.borrow_mut().ctrl_punct_key(vk, lparam).is_some() || self.overlapped_enter(vk) {
             return false;
         }
         let protocol = keys::to_key(vk, lparam, false, true); // 只看轉不轉得成協定按鍵，與新鍵名、大小寫無關
         if keys::commits_before_host(vk, keys::modifier_down(), protocol.as_deref()) {
+            let (ctrl, alt, win) = keys::ctrl_alt_win();
+            let paste = keys::paste(vk, ctrl, keys::shift_down(), alt, win);
             // IMM32 程式（EDIT、IMM32 模式的 RichEdit、自繪文字框）收到的提交是相容層的 WM_IME_COMPOSITION，排在程式自己
             // 處理這一鍵之後：自己送出的話，Ctrl+A、Ctrl+S 先全選、存檔，組字之後才進文件（#262）。所以這類程式改請相容層
             // 完成組字，結果字串在這一鍵作用前產生；單按 Ctrl、Shift、Alt 不送出，Ctrl＋標點照舊插進組字區（#66，同新版微軟注音）。
@@ -1349,14 +1360,46 @@ impl TextService_Impl {
             if ctx.is_some_and(|c| privacy::imm32_context(c, flags)) {
                 zdebug!("IMM32 程式：經相容層送出組字");
                 if !may_repost {
-                    self.complete_via_cuas(ctx, Self::view_window(ctx));
+                    self.complete_via_cuas(ctx, Self::view_window(ctx), paste);
                     return false;
                 }
-                return self.complete_and_repost(ctx, vk, lparam);
+                return self.complete_and_repost(ctx, vk, lparam, paste);
             }
-            self.finish(ctx, "commit");
+            self.finish_with(ctx, "commit", paste);
         }
         false
+    }
+
+    fn ctrl_released(&self, vk: u32) {
+        if keys::is_ctrl(vk) {
+            self.state.borrow_mut().ctrl_punct_held = false;
+        }
+    }
+
+    fn overlapped_enter(&self, vk: u32) -> bool {
+        if !keys::is_enter(vk) || !self.state.borrow().ctrl_punct_held {
+            return false;
+        }
+        let (ctrl, alt, win) = keys::ctrl_alt_win();
+        ctrl && !alt && !win
+    }
+
+    /// 回傳 false 時呼叫端照一般按鍵處理
+    fn wrap_selection(&self, ctx: Option<&ITfContext>, key: &str) -> bool {
+        let Some(ctx) = ctx.filter(|_| crate::wrap::opening_key(key)) else {
+            return false;
+        };
+        let pair = || self.state.borrow_mut().session.handle(json!({"type": "wrap", "key": key})).wrap;
+        let (client, flags) = {
+            let st = self.state.borrow();
+            (st.client_id, st.activate_flags)
+        };
+        if !privacy::imm32_context(ctx, flags) {
+            return crate::wrap::tsf(ctx, client, pair);
+        }
+        privacy::focused_window(ctx)
+            .filter(|&hwnd| unsafe { context::is_system_edit(hwnd) })
+            .is_some_and(|hwnd| crate::wrap::edit_control(hwnd, pair))
     }
 
     /// 組字還在、這一鍵卻要交給程式（#400）。要交給程式的鍵本來都先由引擎結束組字（commit_before_host_key、英文單字的邊界鍵），
@@ -1427,14 +1470,14 @@ impl TextService_Impl {
     /// 焦點視窗的佇列本來沒有 WM_CHAR。送出之後必須全部符合：目標有效而且就是 view（相容層的結果字串排給 view）、
     /// 組字確實是相容層終止的、焦點沒有跑掉，而且佇列裡真的有排給目標的 WM_CHAR（交給預設處理的程式才有；
     /// 自己處理的程式當場就收到字，不需要重排）。PostMessage 成功才攔下。
-    fn complete_and_repost(&self, ctx: Option<&ITfContext>, vk: u32, lparam: isize) -> bool {
+    fn complete_and_repost(&self, ctx: Option<&ITfContext>, vk: u32, lparam: isize, paste: bool) -> bool {
         let cuas = self.state.borrow().cuas.clone();
         let (ctrl, alt, win) = keys::ctrl_alt_win();
-        let eligible = keys::reposts_after_commit(vk, ctrl, alt, win) && !cuas.ime_hotkey(vk);
+        let eligible = (keys::reposts_after_commit(vk, ctrl, alt, win) || paste) && !cuas.ime_hotkey(vk);
         let view = Self::view_window(ctx);
         let target = cuas.focus();
         let queue_had_no_char = eligible && !target.0.is_null() && !cuas.has_char(target);
-        let completed = self.complete_via_cuas(ctx, view);
+        let completed = self.complete_via_cuas(ctx, view, paste);
         // 前面的條件不成立就不再往下問（None＝沒問），問過的值存起來給下面的記錄用。
         let by_cuas = completed == Completed::ByCuas;
         let focus_same = (eligible && queue_had_no_char && target == view && by_cuas).then(|| cuas.focus() == target);
@@ -1458,6 +1501,11 @@ impl TextService_Impl {
         let repeat = lparam & (1 << 30) != 0;
         let modified = keys::modifier_down();
         let mut st = self.state.borrow_mut();
+        let again = st.shift_first == Some(vk) && keys::shift_down();
+        st.shift_first = (again || st.left_shift.first_key() || st.right_shift.first_key()).then_some(vk);
+        if keys::is_ctrl(vk) && !repeat {
+            st.ctrl_punct_held = false;
+        }
         let now = keys::now_ms();
         let (right, left) = (keys::right_shift(vk, lparam), keys::left_shift(vk, lparam));
         let mouse = keys::mouse_state();
@@ -1490,6 +1538,9 @@ impl TextService_Impl {
     }
 
     fn wants_key(&self, vk: u32, lparam: isize) -> bool {
+        if self.overlapped_enter(vk) {
+            return self.state.borrow().composing;
+        }
         // Ctrl＋標點（#168）組字中或沒在組字都吃；核心插進組字區。
         if keys::modifier_down() && self.state.borrow_mut().ctrl_punct_key(vk, lparam).is_some() {
             return true;
@@ -1788,6 +1839,7 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
                 return Ok(false.into());
             }
             let vk = wparam.0 as u32;
+            self.ctrl_released(vk);
             // Shift 放開在這裡就切換、不吃（#217）：IMM32 程式（PuTTY）不一定讓 OnKeyUp 來。
             if let Some(side) = keys::shift_side(vk, lparam.0) {
                 self.shift_released(pic.as_ref(), side);
@@ -1856,10 +1908,15 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             };
             let Some(key) = ctrl
                 .map(str::to_string)
+                .or_else(|| self.overlapped_enter(vk).then(|| "Enter".to_string()))
                 .or_else(|| self.state.borrow_mut().styled_key(vk, lparam.0, vocab, english))
             else {
                 return Ok(false.into());
             };
+            if !english && !self.state.borrow().composing && self.wrap_selection(pic.as_ref(), &key) {
+                self.state.borrow_mut().eaten.insert(vk);
+                return Ok(true.into());
+            }
             self.confirm_document_context(pic.as_ref());
             // #328：英文補字候選上的 Shift＋Delete 在 TestKeyDown 已說吃（english_wants_key）。反白的是內建的詞時引擎照 Delete
             // 送出單字、回未處理；照樣吃下，跟 TestKeyDown 一致（WPF 只看 TestKeyDown，回不吃按鍵就不見）。
@@ -1870,7 +1927,9 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             }
             zdebug!("OnKeyDown vk={} handled={}", vk, eaten);
             if eaten {
-                self.state.borrow_mut().eaten.insert(vk);
+                let mut st = self.state.borrow_mut();
+                st.ctrl_punct_held |= ctrl.is_some();
+                st.eaten.insert(vk);
             } else {
                 self.release_to_host(pic.as_ref(), vk);
             }
@@ -1894,6 +1953,7 @@ impl ITfKeyEventSink_Impl for TextService_Impl {
             if !self.allowed(pic.as_ref()) {
                 return Ok(false.into());
             }
+            self.ctrl_released(wparam.0 as u32);
             if let Some(side) = keys::shift_side(wparam.0 as u32, lparam.0) {
                 // 一般已在 OnTestKeyUp 切換過；宿主沒先問 OnTestKeyUp 就直接呼叫 OnKeyUp 時在這裡切換。
                 self.shift_released(pic.as_ref(), side);

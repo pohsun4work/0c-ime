@@ -117,7 +117,7 @@ func typeKeys(t *testing.T, sh *shell, keys string) {
 
 func TestShell(t *testing.T) {
 	f := &fakeEngine{}
-	sh := newShell(map[string]string{"idle_keys": "ab", "ctrl_punctuation": "true", "ctrl_punctuation_keys": ",.';?!"}, f.handle)
+	sh := newShell(map[string]string{"idle_keys": "ab", "ctrl_punctuation_keys": ",.';?!"}, f.handle)
 	typeKeys(t, sh, "␣cab{Enter}x{Ctrl+[}{Ctrl+:}{Ctrl+.}a{Ctrl+[}bs{Down}{pick:丙}")
 	// 沒在組字：空白、不在 idle_keys 的 c、x 交給應用程式；a 開始組字後 b 也送；Enter 送出 ab。
 	// Ctrl+[ 外殼不認得、Ctrl+: 引擎沒列出，都交給應用程式；Ctrl+. 前面是 x 不是 ab，不確認前文。

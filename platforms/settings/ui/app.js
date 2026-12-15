@@ -462,8 +462,8 @@
       keys: ['selection', 'document-context', 'redundant-keys', 'candidate-cursor', 'advance-after-select', 'candidate-layout', 'candidate-size', 'page-size', 'selection-keys', 'esc-clear', 'personal-learning', 'candidate-tab', 'candidate-space', 'candidate-enter', 'candidate-navigation'],
     },
     keyboard: {
-      title: '鍵盤與符號', lead: '提交時補標點，以及 Shift＋空白、Shift＋Delete 的作用。',
-      keys: ['punctuation', 'shift-space', 'shift-delete'],
+      title: '鍵盤與符號', lead: '提交時補標點，以及 Shift＋Delete 的作用。',
+      keys: ['punctuation', 'shift-delete'],
     },
   };
   // 四組模糊音合成一個開關時的說明（設定頁與搜尋結果共用）。

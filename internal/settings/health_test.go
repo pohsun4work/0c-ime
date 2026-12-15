@@ -13,7 +13,7 @@ func TestHealthInfoRoundTripsEveryItem(t *testing.T) {
 		}
 	}
 	info := s.HealthInfo()
-	if info["toggle_key"] != ToggleLeft || info["document_context"] != "false" || info["selection_setting"] != Statistical || info["shift_space"] != "disabled" {
+	if info["toggle_key"] != ToggleLeft || info["document_context"] != "false" || info["selection_setting"] != Statistical {
 		t.Fatalf("外殼與舊的 0c-update 讀的鍵：%v", info)
 	}
 	if _, ok := info["punctuation"]; ok {

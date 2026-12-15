@@ -44,12 +44,12 @@ func TestRetiredSymbolSettingsDoNotApplyInServer(t *testing.T) {
 		return r
 	}
 	info := call(ipc.Envelope{Op: ipc.OpHealth}).Info
-	for _, retired := range []string{"all_symbols_halfwidth", "shift_symbol_halfwidth", "toneless", "mixed_input"} {
+	for _, retired := range []string{"all_symbols_halfwidth", "shift_symbol_halfwidth", "toneless", "mixed_input", "ctrl_punctuation", "shift_space"} {
 		if _, ok := info[retired]; ok {
 			t.Fatalf("health 還回報 %s：%+v", retired, info)
 		}
 	}
-	if info["ctrl_punctuation"] != "true" || info["ctrl_punctuation_keys"] != ",.';?!:()[]{}<>" || !strings.Contains(info["idle_keys"], "[") || !strings.Contains(info["idle_keys"], "(") {
+	if info["ctrl_punctuation_keys"] != ",.';?!:()[]{}<>" || !strings.Contains(info["idle_keys"], "[") || !strings.Contains(info["idle_keys"], "(") {
 		t.Fatalf("health：%+v", info)
 	}
 	for _, tc := range []struct {

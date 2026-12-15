@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/0c-biggo/0c-ime/core/inputstyle"
 	"github.com/0c-biggo/0c-ime/core/proto"
 )
 
@@ -140,7 +139,6 @@ func TestSymbolAfterPendingKeys(t *testing.T) {
 // 切換字寬前照原按鍵留下的不收回，照切換前的字寬定案；同一字寬照常收回。
 func TestPendingKeysKeepWidth(t *testing.T) {
 	s := newSession()
-	s.InputStyle.ShiftSpace = inputstyle.ShiftSpaceFullWidth
 	key(s, proto.KeyShiftSpace)
 	mixedType(s, "nm")
 	key(s, proto.KeyShiftSpace)
@@ -148,7 +146,6 @@ func TestPendingKeysKeepWidth(t *testing.T) {
 		t.Errorf("全形 nm 切回半形再打 x：%q", got)
 	}
 	s = newSession()
-	s.InputStyle.ShiftSpace = inputstyle.ShiftSpaceFullWidth
 	key(s, proto.KeyShiftSpace)
 	for _, k := range []string{"j", "i", "KP1", proto.KeyBackspace} {
 		key(s, k)

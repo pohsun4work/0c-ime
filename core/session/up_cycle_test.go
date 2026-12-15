@@ -75,7 +75,7 @@ func TestUpCyclesSymbolsOfDifferentLengths(t *testing.T) {
 		t.Fatalf("退格：%+v", a)
 	}
 
-	s = fullWidthSession()
+	s = newSession()
 	key(s, proto.KeyShiftSpace)
 	typeSyl(s, "ㄨㄛˇ")
 	key(s, "^")
