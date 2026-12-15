@@ -137,9 +137,6 @@ struct State {
     ui: UiClient,
     right_shift: keys::ShiftTap,
     left_shift: keys::ShiftTap,
-    /// Shift 按下後的第一個鍵。TestKeyDown 看過後 ShiftTap 已經不算單按，同一鍵再問（OnKeyDown、宿主重複問、自動重複）
-    /// 要靠這裡記的鍵沿用同一個答案
-    shift_first: Option<u32>,
     ctrl_punct_held: bool,
     secure: bool,
     /// 以 TF_TMAE_UIELEMENTENABLEDONLY 啟用：宿主自行繪製候選（遊戲等，#86）。
@@ -284,7 +281,7 @@ fn drop_expired_notice(message: &mut UiMessage, age: Duration) -> bool {
 impl State {
     fn styled_key(&mut self, vk: u32, lparam: isize, vocab: bool, english: bool) -> Option<String> {
         let key = keys::to_key(vk, lparam, vocab, english)?;
-        if key == " " && keys::shift_down() && self.shift_first == Some(vk) {
+        if key == " " && keys::shift_down() {
             return Some("ShiftSpace".into());
         }
         Some(key)
@@ -390,7 +387,6 @@ impl TextService {
                 ui: UiClient::new(),
                 right_shift: keys::ShiftTap::default(),
                 left_shift: keys::ShiftTap::default(),
-                shift_first: None,
                 ctrl_punct_held: false,
                 secure: false,
                 ui_less: false,
@@ -1501,8 +1497,6 @@ impl TextService_Impl {
         let repeat = lparam & (1 << 30) != 0;
         let modified = keys::modifier_down();
         let mut st = self.state.borrow_mut();
-        let again = st.shift_first == Some(vk) && keys::shift_down();
-        st.shift_first = (again || st.left_shift.first_key() || st.right_shift.first_key()).then_some(vk);
         if keys::is_ctrl(vk) && !repeat {
             st.ctrl_punct_held = false;
         }
