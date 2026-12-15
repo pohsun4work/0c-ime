@@ -190,6 +190,7 @@ func (s *Session) selectLiteral(id int) bool {
 	}
 	// 先移除被選區間，再逐字插入；游標停在新符號後，可直接繼續輸入。
 	start, length := c.start, c.length
+	fresh := s.justClosed && s.cursor == start+1
 	s.cursor = start + length
 	// 選的就是畫面上的樣子（第一項）或原樣音節選回它自己：什麼都沒換，原按鍵、選過的注音文紀錄（#208）、
 	// 照字面留著的待定按鍵（2萬 的 2）都留著。
@@ -207,7 +208,11 @@ func (s *Session) selectLiteral(id int) bool {
 	}
 	done := func() {}
 	if length == 1 && !c.pending && c.syllable == nil && s.literals[start] {
-		done = s.replaceBracket(start, text)
+		done = s.replaceBracket(start, text, fresh)
+	}
+	list := s.altLists[start]
+	if c.symbols[id] {
+		list = symbolNames[s.spanText(start, length)]
 	}
 	// 換掉已組好的字（吃 ↓ 選回原按鍵 t␣、ㄏ ↓ 換成 ㄏˋ）時，其他字照畫面保留（#303）；打字中途插入的符號照舊。
 	var shown []decode.Seg
@@ -223,6 +228,9 @@ func (s *Session) selectLiteral(id int) bool {
 		s.insertSyllableLiteral(c.syllable.composer, zhuyin.Syllable(text))
 	} else {
 		s.insertLiteral(text)
+	}
+	if list != nil {
+		s.setSymbolList(start, list)
 	}
 	s.keepLiteralEdit(shown, start, start+length)
 	done()

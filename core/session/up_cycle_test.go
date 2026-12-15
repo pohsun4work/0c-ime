@@ -78,20 +78,20 @@ func TestUpCyclesSymbolsOfDifferentLengths(t *testing.T) {
 	s = newSession()
 	key(s, proto.KeyShiftSpace)
 	typeSyl(s, "ㄨㄛˇ")
-	key(s, "^")
+	key(s, "_")
 	typeSyl(s, "ㄔ")
 	key(s, proto.KeyLeft)
 	key(s, proto.KeyLeft) // 游標在「我」後面，↑ 換的是後面的符號
 	seen := map[string]bool{}
-	for _, text := range ups(t, s, 6) {
+	for _, text := range ups(t, s, 8) {
 		r := []rune(text)
 		if len(r) < 3 || r[0] != '我' || r[len(r)-1] != '吃' {
-			t.Fatalf("︿ ↑ 吃掉了旁邊的字：%q", text)
+			t.Fatalf("—— ↑ 吃掉了旁邊的字：%q", text)
 		}
 		seen[string(r[1:len(r)-1])] = true
 	}
-	if !seen["……"] || !seen["…"] {
-		t.Fatalf("︿ ↑ 要輪到兩格與一格的符號：%v", seen)
+	if !seen["——"] || !seen["—"] {
+		t.Fatalf("—— ↑ 要輪到兩格與一格的符號：%v", seen)
 	}
 	if a := typeSyl(s, "ㄨㄛˇ"); !strings.HasPrefix(a.Text(), "我我") || !strings.HasSuffix(a.Text(), "吃") {
 		t.Fatalf("輪換後在原位置打字：%+v", a)
@@ -104,7 +104,7 @@ func TestUpCyclesFullWidthSymbolsOnly(t *testing.T) {
 		key  string
 		want []string
 	}{
-		{"Ctrl+,", []string{"我、", "我﹐", "我､", "我，"}},
+		{"Ctrl+,", []string{"我、", "我﹐", "我﹑", "我，"}},
 		{"Ctrl+[", []string{"我【】", "我『』"}},
 	} {
 		s := newSession()
